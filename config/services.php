@@ -8,7 +8,7 @@ return [
     ],
     
     'football_data' => [
-        'key' => env('d78934cf458f090015d49dc25dbd465f'),
+        'key' => env('c586418012cb4968bec50f32c8523956'),
     ],
     
     'the_odds_api' => [

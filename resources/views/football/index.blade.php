@@ -1,197 +1,137 @@
 @extends('layouts.app')
 
-@section('title', 'Football - Sports Network')
-
-@section('breadcrumbs')
-    <li><a href="{{ route('football.index') }}" class="text-red-600 hover:text-red-800">Football</a></li>
-@endsection
+@section('title', 'Football Home')
 
 @section('content')
 <div class="container mx-auto px-4 py-8">
-    <!-- Header -->
-    <div class="mb-8">
-        <div class="bg-gradient-to-r from-green-800 to-green-600 rounded-xl p-6 text-white">
-            <h1 class="text-3xl md:text-4xl font-bold mb-2">Football Hub</h1>
-            <p class="text-green-100">Live scores, standings, and news from world football</p>
+    <h1 class="text-3xl font-bold mb-6">Football</h1>
+    
+    @if(isset($error))
+        <div class="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
+            {{ $error }}
         </div>
-    </div>
-
-    <!-- Live Matches -->
-    @if(count($liveMatches) > 0)
+    @endif
+    
+    <!-- Live Matches Section -->
+    @if($liveMatches->count() > 0)
     <div class="mb-8">
-        <div class="flex items-center justify-between mb-4">
-            <h2 class="text-2xl font-bold text-gray-800">
-                <i class="fas fa-broadcast-tower text-red-600 mr-2"></i>Live Now
-            </h2>
-            <a href="{{ route('football.live') }}" class="text-red-600 hover:text-red-800 font-medium">
-                View All Live <i class="fas fa-arrow-right ml-1"></i>
-            </a>
-        </div>
-        
+        <h2 class="text-2xl font-bold mb-4 flex items-center">
+            <span class="bg-red-500 text-white text-xs px-2 py-1 rounded mr-2">LIVE</span>
+            Live Matches
+        </h2>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             @foreach($liveMatches as $match)
-            <div class="score-card bg-white rounded-lg border-l-4 border-red-600 p-4">
-                <div class="flex justify-between items-center mb-2">
-                    <span class="text-sm font-medium text-gray-500">
-                        {{ $match['competition']['name'] ?? 'Football' }}
-                    </span>
-                    <span class="live-badge px-2 py-1 rounded-full text-xs font-bold text-white">
-                        <i class="fas fa-circle animate-pulse mr-1"></i>LIVE {{ $match['minute'] ?? '' }}
-                    </span>
+            <a href="{{ route('football.match', $match['id']) }}" class="bg-white rounded-lg shadow p-4 hover:shadow-lg transition">
+                <div class="flex items-center justify-between mb-2">
+                    <div class="text-sm text-gray-500">{{ $match['league']['name'] }}</div>
+                    <div class="text-sm font-bold text-red-600">{{ $match['time_elapsed'] }}</div>
                 </div>
-                
-                <div class="flex items-center justify-between mb-4">
-                    <div class="text-center flex-1">
-                        <img src="{{ $match['homeTeam']['crest'] ?? 'https://via.placeholder.com/40' }}" 
-                             alt="{{ $match['homeTeam']['shortName'] }}" 
-                             class="h-12 w-12 mx-auto mb-2 team-logo">
-                        <div class="font-bold">{{ $match['homeTeam']['shortName'] }}</div>
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center">
+                        <div class="w-8 h-8 bg-gray-200 rounded-full mr-2"></div>
+                        <span>{{ $match['home_team']['name'] }}</span>
                     </div>
-                    
-                    <div class="text-center mx-4">
-                        <div class="text-3xl font-bold">
-                            {{ $match['score']['fullTime']['home'] ?? '0' }} - {{ $match['score']['fullTime']['away'] ?? '0' }}
-                        </div>
-                        <div class="text-xs text-gray-500 mt-1">HT: {{ $match['score']['halfTime']['home'] ?? '0' }}-{{ $match['score']['halfTime']['away'] ?? '0' }}</div>
+                    <span class="font-bold text-xl">{{ $match['home_team']['score'] }}</span>
+                </div>
+                <div class="flex items-center justify-between mt-2">
+                    <div class="flex items-center">
+                        <div class="w-8 h-8 bg-gray-200 rounded-full mr-2"></div>
+                        <span>{{ $match['away_team']['name'] }}</span>
                     </div>
-                    
-                    <div class="text-center flex-1">
-                        <img src="{{ $match['awayTeam']['crest'] ?? 'https://via.placeholder.com/40' }}" 
-                             alt="{{ $match['awayTeam']['shortName'] }}" 
-                             class="h-12 w-12 mx-auto mb-2 team-logo">
-                        <div class="font-bold">{{ $match['awayTeam']['shortName'] }}</div>
-                    </div>
+                    <span class="font-bold text-xl">{{ $match['away_team']['score'] }}</span>
                 </div>
-                
-                <div class="text-center text-sm text-gray-600">
-                    {{ $match['venue'] ?? 'Stadium' }} | {{ $match['competition']['name'] ?? '' }}
-                </div>
-            </div>
-            @endforeach
-        </div>
-    </div>
-    @endif
-
-    <!-- Today's Matches -->
-    <div class="mb-8">
-        <h2 class="text-2xl font-bold text-gray-800 mb-4">
-            <i class="far fa-calendar-alt text-blue-600 mr-2"></i>Today's Matches
-        </h2>
-        
-        @if(count($todayMatches) > 0)
-        <div class="bg-white rounded-lg shadow overflow-hidden">
-            <div class="overflow-x-auto">
-                <table class="min-w-full divide-y divide-gray-200">
-                    <thead class="bg-gray-50">
-                        <tr>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Time</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Match</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Competition</th>
-                            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Status</th>
-                        </tr>
-                    </thead>
-                    <tbody class="bg-white divide-y divide-gray-200">
-                        @foreach($todayMatches as $match)
-                        <tr class="hover:bg-gray-50">
-                            <td class="px-6 py-4 whitespace-nowrap">
-                                <div class="text-sm text-gray-900">
-                                    {{ \Carbon\Carbon::parse($match['utcDate'])->format('H:i') }}
-                                </div>
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap">
-                                <div class="flex items-center">
-                                    <img src="{{ $match['homeTeam']['crest'] ?? 'https://via.placeholder.com/24' }}" 
-                                         alt="" class="h-6 w-6 mr-2">
-                                    <span class="font-medium">{{ $match['homeTeam']['shortName'] }}</span>
-                                    <span class="mx-2">vs</span>
-                                    <span class="font-medium">{{ $match['awayTeam']['shortName'] }}</span>
-                                    <img src="{{ $match['awayTeam']['crest'] ?? 'https://via.placeholder.com/24' }}" 
-                                         alt="" class="h-6 w-6 ml-2">
-                                </div>
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap">
-                                <div class="text-sm text-gray-900">{{ $match['competition']['name'] }}</div>
-                            </td>
-                            <td class="px-6 py-4 whitespace-nowrap">
-                                <span class="px-2 py-1 text-xs rounded-full 
-                                    @if($match['status'] == 'LIVE') bg-red-100 text-red-800
-                                    @elseif($match['status'] == 'FINISHED') bg-green-100 text-green-800
-                                    @else bg-blue-100 text-blue-800 @endif">
-                                    {{ $match['status'] }}
-                                </span>
-                            </td>
-                        </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-        </div>
-        @else
-        <div class="bg-white rounded-lg shadow p-8 text-center">
-            <i class="fas fa-futbol text-gray-300 text-4xl mb-4"></i>
-            <h3 class="text-lg font-medium text-gray-700 mb-2">No matches today</h3>
-            <p class="text-gray-500">Check back tomorrow for more football action!</p>
-        </div>
-        @endif
-    </div>
-
-    <!-- Competitions Grid -->
-    @if(count($majorCompetitions) > 0)
-    <div class="mb-8">
-        <h2 class="text-2xl font-bold text-gray-800 mb-4">
-            <i class="fas fa-trophy text-yellow-600 mr-2"></i>Football Leagues
-        </h2>
-        
-        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-            @foreach($majorCompetitions as $competition)
-            <a href="{{ route('football.competition', $competition['code']) }}" 
-               class="bg-white rounded-lg shadow p-4 text-center hover:shadow-lg transition transform hover:-translate-y-1">
-                <div class="league-logo mb-2">
-                    <img src="{{ $competition['emblem'] ?? 'https://via.placeholder.com/60' }}" 
-                         alt="{{ $competition['name'] }}" 
-                         class="h-16 w-16 mx-auto">
-                </div>
-                <div class="font-medium text-gray-800">{{ $competition['name'] }}</div>
-                <div class="text-xs text-gray-500">{{ $competition['area']['name'] ?? '' }}</div>
             </a>
             @endforeach
         </div>
     </div>
     @endif
-
+    
+    <!-- Upcoming Matches -->
+    @if($upcomingMatches->count() > 0)
+    <div class="mb-8">
+        <h2 class="text-2xl font-bold mb-4">Upcoming Matches</h2>
+        <div class="bg-white rounded-lg shadow overflow-hidden">
+            @foreach($upcomingMatches as $match)
+            <a href="{{ route('football.match', $match['id']) }}" class="flex items-center justify-between p-4 border-b hover:bg-gray-50">
+                <div class="text-sm text-gray-500">{{ $match['time'] }}</div>
+                <div class="flex-1 mx-4">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center">
+                            <div class="w-6 h-6 bg-gray-200 rounded-full mr-2"></div>
+                            <span>{{ $match['home_team']['name'] }}</span>
+                        </div>
+                        <span class="text-gray-400">vs</span>
+                        <div class="flex items-center">
+                            <span>{{ $match['away_team']['name'] }}</span>
+                            <div class="w-6 h-6 bg-gray-200 rounded-full ml-2"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="text-sm text-gray-500">{{ $match['league']['short_name'] ?? $match['league']['name'] }}</div>
+            </a>
+            @endforeach
+        </div>
+    </div>
+    @endif
+    
+    <!-- Top Scorers -->
+    @if(!empty($topScorers))
+    <div class="mb-8">
+        <h2 class="text-2xl font-bold mb-4">Top Scorers</h2>
+        <div class="bg-white rounded-lg shadow overflow-hidden">
+            @foreach($topScorers as $scorer)
+            <div class="flex items-center justify-between p-4 border-b">
+                <div class="flex items-center">
+                    <div class="w-10 h-10 bg-gray-200 rounded-full mr-3"></div>
+                    <div>
+                        <div class="font-semibold">{{ $scorer['player']['name'] }}</div>
+                        <div class="text-sm text-gray-500">{{ $scorer['team']['name'] }}</div>
+                    </div>
+                </div>
+                <div class="text-lg font-bold">{{ $scorer['goals'] }} goals</div>
+            </div>
+            @endforeach
+        </div>
+    </div>
+    @endif
+    
+    <!-- Latest News -->
+    @if(!empty($latestNews))
+    <div class="mb-8">
+        <h2 class="text-2xl font-bold mb-4">Latest News</h2>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            @foreach($latestNews as $news)
+            <div class="bg-white rounded-lg shadow overflow-hidden">
+                <div class="h-40 bg-gray-300"></div>
+                <div class="p-4">
+                    <div class="text-sm text-gray-500 mb-1">{{ $news['category'] }}</div>
+                    <h3 class="font-bold mb-2">{{ $news['title'] }}</h3>
+                    <p class="text-gray-600 text-sm mb-3">{{ $news['excerpt'] }}</p>
+                    <div class="flex justify-between items-center">
+                        <span class="text-xs text-gray-500">{{ $news['source'] }}</span>
+                        <span class="text-xs text-gray-500">{{ \Carbon\Carbon::parse($news['published_at'])->diffForHumans() }}</span>
+                    </div>
+                </div>
+            </div>
+            @endforeach
+        </div>
+    </div>
+    @endif
+    
     <!-- Quick Links -->
-    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-        <a href="{{ route('football.live') }}" 
-           class="bg-gradient-to-r from-red-600 to-red-800 text-white rounded-lg shadow p-6 text-center hover:shadow-lg transition">
-            <i class="fas fa-play-circle text-3xl mb-2"></i>
-            <h3 class="text-xl font-bold">Live Scores</h3>
-            <p class="text-red-200">Follow live matches</p>
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <a href="{{ route('football.live') }}" class="bg-blue-500 text-white rounded-lg p-4 text-center hover:bg-blue-600 transition">
+            <div class="text-lg font-bold">Live Scores</div>
         </a>
-        
-        <a href="{{ route('football.matches') }}" 
-           class="bg-gradient-to-r from-blue-600 to-blue-800 text-white rounded-lg shadow p-6 text-center hover:shadow-lg transition">
-            <i class="fas fa-calendar-alt text-3xl mb-2"></i>
-            <h3 class="text-xl font-bold">All Matches</h3>
-            <p class="text-blue-200">Browse all fixtures</p>
+        <a href="{{ route('football.matches') }}" class="bg-green-500 text-white rounded-lg p-4 text-center hover:bg-green-600 transition">
+            <div class="text-lg font-bold">Matches</div>
         </a>
-        
-        <a href="{{ route('football.status') }}" 
-           class="bg-gradient-to-r from-green-600 to-green-800 text-white rounded-lg shadow p-6 text-center hover:shadow-lg transition">
-            <i class="fas fa-chart-line text-3xl mb-2"></i>
-            <h3 class="text-xl font-bold">API Status</h3>
-            <p class="text-green-200">Check API limits</p>
+        <a href="{{ route('football.standings', 'PL') }}" class="bg-purple-500 text-white rounded-lg p-4 text-center hover:bg-purple-600 transition">
+            <div class="text-lg font-bold">Standings</div>
+        </a>
+        <a href="{{ route('football.scorers', 'PL') }}" class="bg-yellow-500 text-white rounded-lg p-4 text-center hover:bg-yellow-600 transition">
+            <div class="text-lg font-bold">Top Scorers</div>
         </a>
     </div>
 </div>
-
-@push('scripts')
-<script>
-// Auto-refresh for live scores
-setInterval(() => {
-    if (window.location.pathname === '/football' || window.location.pathname === '/football/live') {
-        window.location.reload();
-    }
-}, 30000); // Refresh every 30 seconds
-</script>
-@endpush
 @endsection

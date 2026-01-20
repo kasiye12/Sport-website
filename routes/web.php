@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\SportsEventController as ApiSportsEventController;
 use App\Http\Controllers\Api\FootballDataController;
 use App\Http\Controllers\FootballController;
 use App\Http\Controllers\Api\SportsEventApiController;
+
 // Authentication routes
 require __DIR__.'/auth.php';
 
@@ -27,6 +28,19 @@ require __DIR__.'/auth.php';
 
 Route::get('/', [HomeController::class, 'index'])->name('home');
 
+// ================ FOOTBALL ROUTES (UPDATED) ================
+Route::prefix('football')->group(function () {
+    Route::get('/', [FootballController::class, 'index'])->name('football.index');
+    Route::get('/live', [FootballController::class, 'live'])->name('football.live');
+    Route::get('/matches', [FootballController::class, 'matches'])->name('football.matches');
+    Route::get('/competition/{code}', [FootballController::class, 'competition'])->name('football.competition');
+    Route::get('/standings/{code}', [FootballController::class, 'standings'])->name('football.standings');
+    Route::get('/scorers/{code}', [FootballController::class, 'scorers'])->name('football.scorers');
+    Route::get('/team/{id}', [FootballController::class, 'team'])->name('football.team');
+    Route::get('/match/{id}', [FootballController::class, 'match'])->name('football.match');
+    Route::get('/status', [FootballController::class, 'status'])->name('football.status');
+});
+
 // Events Routes
 Route::prefix('events')->group(function () {
     Route::get('/', [SportsEventController::class, 'index'])->name('events.index');
@@ -36,12 +50,23 @@ Route::prefix('events')->group(function () {
     Route::get('/finished', [SportsEventController::class, 'finished'])->name('events.finished');
     Route::get('/calendar', [SportsEventController::class, 'calendar'])->name('events.calendar');
     
-    // Single event routes - moved to bottom to avoid conflicts
+    // Single event routes - specific routes first
     Route::get('/{id}/statistics', [SportsEventController::class, 'statistics'])->name('events.statistics');
     Route::get('/{id}/highlights', [SportsEventController::class, 'highlights'])->name('events.highlights');
     
-    // Keep this at the bottom to avoid conflicts with other routes
-    Route::get('/{id}', [HomeController::class, 'showEvent'])->name('events.show');
+    // This should be LAST to avoid conflicts
+    Route::get('/{id}', [SportsEventController::class, 'show'])->name('events.show');
+});
+// Live score updates
+Route::get('/football/live-scores', [FootballController::class, 'liveScores'])->name('football.live-scores');
+Route::get('/football/live/refresh', [FootballController::class, 'refreshLive'])->name('football.live.refresh');
+
+// AJAX endpoint for live updates
+Route::get('/ajax/live-updates', function() {
+    return response()->json([
+        'live_matches' => \App\Console\Commands\SyncSportsData::getLiveMatchesFromCache(),
+        'timestamp' => now()->toDateTimeString(),
+    ]);
 });
 
 // Teams Routes
@@ -69,20 +94,6 @@ Route::prefix('players')->group(function () {
     Route::get('/{id}/stats', [PlayerController::class, 'stats'])->name('players.stats');
     Route::get('/top-scorers', [PlayerController::class, 'topScorers'])->name('players.top-scorers');
     Route::get('/top-assists', [PlayerController::class, 'topAssists'])->name('players.top-assists');
-});
-
-// Football API Routes
-// Football Routes - Updated to use HomeController
-Route::prefix('football')->group(function () {
-    Route::get('/', [HomeController::class, 'footballIndex'])->name('football.index');
-    Route::get('/live', [HomeController::class, 'footballLive'])->name('football.live');
-    Route::get('/matches', [HomeController::class, 'footballMatches'])->name('football.matches');
-    Route::get('/competition/{code}', [HomeController::class, 'footballCompetition'])->name('football.competition');
-    Route::get('/standings/{code}', [HomeController::class, 'footballStandings'])->name('football.standings');
-    Route::get('/scorers/{code}', [HomeController::class, 'footballScorers'])->name('football.scorers');
-    Route::get('/team/{id}', [HomeController::class, 'footballTeam'])->name('football.team');
-    Route::get('/match/{id}', [HomeController::class, 'footballMatch'])->name('football.match');
-    Route::get('/status', [HomeController::class, 'footballApiStatus'])->name('football.status');
 });
 
 // Search Route
@@ -418,7 +429,6 @@ Route::get('/clear-cache', function() {
     ]);
 });
 
-
 Route::get('/debug-football-api', function() {
     try {
         $apiKey = 'c586418012cb4968bec50f32c8523956';
@@ -456,11 +466,3 @@ Route::get('/debug-football-api', function() {
         ], 500);
     }
 });
-/*
-|--------------------------------------------------------------------------
-| Fallback Route (keep disabled for debugging)
-|--------------------------------------------------------------------------
-*/
-// Route::fallback(function () {
-//     return response()->view('errors.404', [], 404);
-// });

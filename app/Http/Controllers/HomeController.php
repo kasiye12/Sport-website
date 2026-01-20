@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use Illuminate\Http\Request;
 use App\Models\SportsEvent;
 use App\Models\League;
 use App\Models\Team;
 use App\Services\Api\FootballDataService;
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Carbon\Carbon;
 
@@ -21,504 +21,395 @@ class HomeController extends Controller
 
     public function index()
     {
-        // Get live football matches from API
-        $footballLiveMatches = Cache::remember('football_live_matches', 60, function () {
-            try {
-                return $this->footballData->getMatches(['status' => 'LIVE']);
-            } catch (\Exception $e) {
-                \Log::error('Error fetching live football matches: ' . $e->getMessage());
-                return [];
-            }
-        });
-
-        // Get today's featured football matches
-        $footballTodayMatches = Cache::remember('football_today_matches', 300, function () {
-            try {
-                return $this->footballData->getMatches([
-                    'dateFrom' => Carbon::today()->format('Y-m-d'),
-                    'dateTo' => Carbon::today()->format('Y-m-d'),
-                    'competition' => 'PL' // Premier League featured
-                ]);
-            } catch (\Exception $e) {
-                \Log::error('Error fetching today\'s football matches: ' . $e->getMessage());
-                return [];
-            }
-        });
-
-        // Get featured football competitions
-        $featuredCompetitions = Cache::remember('featured_football_competitions', 3600, function () {
-            try {
-                $allCompetitions = $this->footballData->getCompetitions();
-                return collect($allCompetitions)->filter(function($comp) {
-                    return in_array($comp['code'], ['PL', 'CL', 'PD', 'SA', 'BL1', 'FL1', 'WC', 'EC']);
-                })->values()->take(8);
-            } catch (\Exception $e) {
-                \Log::error('Error fetching football competitions: ' . $e->getMessage());
-                return collect([]);
-            }
-        });
-
-        // Get football standings for top competitions
-        $footballStandings = [];
-        if (Cache::has('football_competitions')) {
-            try {
-                $premierLeagueStandings = $this->footballData->getStandings('PL');
-                if ($premierLeagueStandings && isset($premierLeagueStandings['standings'])) {
-                    $footballStandings['PL'] = $premierLeagueStandings;
-                }
-            } catch (\Exception $e) {
-                \Log::error('Error fetching PL standings: ' . $e->getMessage());
-            }
-        }
-
-        // Get football top scorers
-        $footballTopScorers = Cache::remember('football_top_scorers', 7200, function () {
-            try {
-                return $this->footballData->getScorers('PL', 5);
-            } catch (\Exception $e) {
-                \Log::error('Error fetching top scorers: ' . $e->getMessage());
-                return [];
-            }
-        });
-
-        // Get API status for footer
-        $apiStatus = Cache::remember('football_api_status', 1800, function () {
-            try {
-                return $this->footballData->getApiStatus();
-            } catch (\Exception $e) {
-                return null;
-            }
-        });
-
-        // Existing database data
-        $featuredEvents = SportsEvent::with(['homeTeam', 'awayTeam', 'league'])
-            ->where('status', 'live')
-            ->orWhere('status', 'scheduled')
-            ->orderBy('event_date')
-            ->take(10)
-            ->get();
-
-        $leagues = League::with(['teams'])->where('is_active', true)->get();
-        
-        $liveEvents = SportsEvent::with(['homeTeam', 'awayTeam'])
-            ->where('status', 'live')
-            ->orderBy('event_date')
-            ->get();
-
-        $upcomingEvents = SportsEvent::with(['homeTeam', 'awayTeam'])
-            ->where('status', 'scheduled')
-            ->where('event_date', '>=', now())
-            ->orderBy('event_date')
-            ->take(5)
-            ->get();
-
-        return view('home', compact(
-            'featuredEvents',
-            'leagues',
-            'liveEvents',
-            'upcomingEvents',
-            'footballLiveMatches',
-            'footballTodayMatches',
-            'featuredCompetitions',
-            'footballStandings',
-            'footballTopScorers',
-            'apiStatus'
-        ));
-    }
-
-    public function showEvent($id)
-    {
-        $event = SportsEvent::with(['homeTeam', 'awayTeam', 'league'])->findOrFail($id);
-        $relatedEvents = SportsEvent::where('league_id', $event->league_id)
-            ->where('id', '!=', $id)
-            ->latest()
-            ->take(4)
-            ->get();
-
-        return view('events.show', compact('event', 'relatedEvents'));
-    }
-
-    /**
-     * Get league icon based on sport type
-     */
-    public static function getLeagueIcon($sportType)
-    {
-        $icons = [
-            'soccer' => 'futbol',
-            'football' => 'football-ball',
-            'basketball' => 'basketball-ball',
-            'baseball' => 'baseball-ball',
-            'hockey' => 'hockey-puck',
-            'tennis' => 'tennis-ball',
-            'cricket' => 'cricket',
-            'rugby' => 'football-ball',
-            'golf' => 'golf-ball',
-            'volleyball' => 'volleyball-ball',
-        ];
-
-        return $icons[strtolower($sportType)] ?? 'trophy';
-    }
-
-    /**
-     * AJAX endpoint for live football scores (for top banner)
-     */
-    public function liveFootballScores()
-    {
         try {
-            $matches = $this->footballData->getMatches(['status' => 'LIVE']);
-            
-            $formattedMatches = [];
-            foreach ($matches as $match) {
-                $formattedMatches[] = [
-                    'home_team' => $match['homeTeam']['shortName'] ?? $match['homeTeam']['name'] ?? 'TBD',
-                    'away_team' => $match['awayTeam']['shortName'] ?? $match['awayTeam']['name'] ?? 'TBD',
-                    'home_score' => $match['score']['fullTime']['home'] ?? '0',
-                    'away_score' => $match['score']['fullTime']['away'] ?? '0',
-                    'home_crest' => $match['homeTeam']['crest'] ?? 'https://via.placeholder.com/16',
-                    'away_crest' => $match['awayTeam']['crest'] ?? 'https://via.placeholder.com/16',
-                    'minute' => $match['minute'] ?? 'LIVE',
-                    'competition' => $match['competition']['name'] ?? 'Football',
-                ];
+            // Get live events from database
+            $liveEvents = SportsEvent::with(['homeTeam', 'awayTeam', 'league'])
+                ->where('status', 'live')
+                ->orderBy('event_date')
+                ->get()
+                ->map(function ($event) {
+                    return $this->formatEvent($event);
+                });
+
+            // If no live events, show today's upcoming events
+            if ($liveEvents->isEmpty()) {
+                $liveEvents = SportsEvent::with(['homeTeam', 'awayTeam', 'league'])
+                    ->whereDate('event_date', Carbon::today())
+                    ->where('status', 'scheduled')
+                    ->orderBy('event_date')
+                    ->take(6)
+                    ->get()
+                    ->map(function ($event) {
+                        return $this->formatEvent($event);
+                    });
             }
 
-            return response()->json([
-                'success' => true,
-                'matches' => $formattedMatches,
-                'count' => count($formattedMatches),
-                'timestamp' => now()->toDateTimeString(),
-            ]);
-        } catch (\Exception $e) {
-            \Log::error('Error in liveFootballScores: ' . $e->getMessage());
-            
-            // Return upcoming matches if live not available
-            try {
-                $todayMatches = $this->footballData->getMatches([
-                    'dateFrom' => Carbon::today()->format('Y-m-d'),
-                    'dateTo' => Carbon::today()->format('Y-m-d'),
-                    'status' => 'SCHEDULED'
-                ]);
-                
-                $upcoming = array_slice($todayMatches, 0, 3);
-                $formattedUpcoming = [];
-                
-                foreach ($upcoming as $match) {
-                    $formattedUpcoming[] = [
-                        'home_team' => $match['homeTeam']['shortName'] ?? $match['homeTeam']['name'] ?? 'TBD',
-                        'away_team' => $match['awayTeam']['shortName'] ?? $match['awayTeam']['name'] ?? 'TBD',
-                        'time' => Carbon::parse($match['utcDate'])->format('H:i'),
-                        'competition' => $match['competition']['name'] ?? 'Football',
-                        'type' => 'upcoming'
+            // Get featured leagues
+            $featuredLeagues = League::whereIn('slug', ['premier-league', 'champions-league', 'la-liga'])
+                ->with(['sportsEvents' => function($query) {
+                    $query->whereDate('event_date', Carbon::today())
+                          ->orderBy('event_date')
+                          ->take(2);
+                }, 'sportsEvents.homeTeam', 'sportsEvents.awayTeam'])
+                ->get()
+                ->map(function ($league) {
+                    return [
+                        'id' => $league->id,
+                        'name' => $league->name,
+                        'slug' => $league->slug,
+                        'logo' => $league->logo,
+                        'events' => $league->sportsEvents->map(function ($event) {
+                            return $this->formatEvent($event);
+                        }),
                     ];
+                });
+
+            // Get football top scorers
+            $footballTopScorers = Cache::remember('football_top_scorers', 3600, function () {
+                try {
+                    return $this->footballData->getScorers('PL', 5);
+                } catch (\Exception $e) {
+                    \Log::error('Error fetching top scorers: ' . $e->getMessage());
+                    return $this->getMockScorers(5);
                 }
-                
-                return response()->json([
-                    'success' => true,
-                    'matches' => $formattedUpcoming,
-                    'count' => count($formattedUpcoming),
-                    'message' => 'Showing upcoming matches',
-                    'timestamp' => now()->toDateTimeString(),
-                ]);
-            } catch (\Exception $e2) {
-                return response()->json([
-                    'success' => false,
-                    'message' => 'Unable to fetch match data',
-                    'error' => $e->getMessage(),
-                ], 500);
-            }
-        }
-    }
+            });
 
-    /**
-     * Get football competition details
-     */
-    public function footballCompetition($code)
-    {
-        try {
-            $competition = $this->footballData->getCompetition($code);
-            
-            if (!$competition) {
-                abort(404, 'Competition not found');
-            }
+            // Get latest news
+            $latestNews = Cache::remember('football_latest_news', 1800, function () {
+                try {
+                    return $this->footballData->getLatestNews(4);
+                } catch (\Exception $e) {
+                    \Log::error('Error fetching news: ' . $e->getMessage());
+                    return $this->getMockNews(4);
+                }
+            });
 
-            $standings = $this->footballData->getStandings($code);
-            $matches = $this->footballData->getMatches(['competition' => $code]);
-            $scorers = $this->footballData->getScorers($code, 10);
-            $currentMatchday = $competition['currentSeason']['currentMatchday'] ?? 1;
+            // Get API status
+            $apiStatus = Cache::remember('football_api_status', 600, function () {
+                try {
+                    return $this->footballData->getApiStatus();
+                } catch (\Exception $e) {
+                    \Log::error('Error checking API status: ' . $e->getMessage());
+                    return ['status' => 'offline', 'last_checked' => now()];
+                }
+            });
 
-            return view('football.competition', compact(
-                'competition', 
-                'standings', 
-                'matches', 
-                'scorers',
-                'currentMatchday'
+            // Get top teams
+            $topTeams = Team::with('league')
+                ->withCount(['homeEvents as wins' => function($query) {
+                    $query->where('status', 'finished')
+                        ->whereColumn('home_team_score', '>', 'away_team_score');
+                }])
+                ->orderBy('wins', 'desc')
+                ->take(6)
+                ->get();
+
+            // Today's date
+            $today = Carbon::today()->format('l, F j, Y');
+
+            return view('home', compact(
+                'liveEvents',
+                'featuredLeagues',
+                'footballTopScorers',
+                'latestNews',
+                'apiStatus',
+                'topTeams',
+                'today'
             ));
-        } catch (\Exception $e) {
-            \Log::error('Error fetching competition ' . $code . ': ' . $e->getMessage());
-            abort(404, 'Unable to load competition data');
-        }
-    }
 
-    /**
-     * Get football matches with filters
-     */
-    public function footballMatches(Request $request)
-    {
-        try {
-            $params = $request->only(['competition', 'dateFrom', 'dateTo', 'status']);
+        } catch (\Exception $e) {
+            \Log::error('HomeController error: ' . $e->getMessage());
             
-            if ($request->has('date')) {
-                $params['dateFrom'] = $request->date;
-                $params['dateTo'] = $request->date;
-            }
-
-            $matches = $this->footballData->getMatches($params);
-            $competitions = $this->footballData->getCompetitions();
-
-            return view('football.matches', compact('matches', 'competitions', 'params'));
-        } catch (\Exception $e) {
-            \Log::error('Error fetching football matches: ' . $e->getMessage());
-            return view('football.matches', [
-                'matches' => [],
-                'competitions' => [],
-                'params' => [],
-                'error' => 'Unable to load matches'
+            // Return a simple view with error message for debugging
+            return view('home', [
+                'liveEvents' => [],
+                'featuredLeagues' => [],
+                'footballTopScorers' => $this->getMockScorers(5),
+                'latestNews' => $this->getMockNews(4),
+                'apiStatus' => ['status' => 'error', 'message' => $e->getMessage()],
+                'topTeams' => [],
+                'today' => Carbon::today()->format('l, F j, Y'),
+                'error' => $e->getMessage()
             ]);
         }
     }
 
-    /**
-     * Get live football matches
-     */
+
+
     public function footballLive()
     {
         try {
-            $matches = $this->footballData->getMatches(['status' => 'LIVE']);
+            // Get live football events
+            $liveEvents = SportsEvent::with(['homeTeam', 'awayTeam', 'league'])
+                ->where('sport_type', 'soccer')
+                ->where('status', 'live')
+                ->orderBy('event_date')
+                ->get()
+                ->map(function ($event) {
+                    return $this->formatEvent($event);
+                });
+
+            // Get football leagues
+            $footballLeagues = League::where('sport_type', 'soccer')
+                ->where('is_active', true)
+                ->get();
+
+            // Get standings for top leagues
+            $standings = [];
+            $topLeagues = ['premier-league', 'la-liga', 'bundesliga', 'serie-a', 'ligue-1'];
             
-            return view('football.live', [
-                'matches' => $matches,
-                'count' => count($matches),
-                'timestamp' => now()->toDateTimeString(),
-            ]);
-        } catch (\Exception $e) {
-            \Log::error('Error fetching live football matches: ' . $e->getMessage());
-            return view('football.live', [
-                'matches' => [],
-                'count' => 0,
-                'error' => 'Unable to load live matches'
-            ]);
-        }
-    }
-
-    /**
-     * Get team details
-     */
-    public function footballTeam($id)
-    {
-        try {
-            $team = $this->footballData->getTeam($id);
-            
-            if (!$team) {
-                abort(404, 'Team not found');
-            }
-
-            $matches = $this->footballData->getTeamMatches($id, ['limit' => 10]);
-
-            return view('football.team', compact('team', 'matches'));
-        } catch (\Exception $e) {
-            \Log::error('Error fetching team ' . $id . ': ' . $e->getMessage());
-            abort(404, 'Unable to load team data');
-        }
-    }
-
-    /**
-     * Get standings for a competition
-     */
-    public function footballStandings($code)
-    {
-        try {
-            $standings = $this->footballData->getStandings($code);
-            $competition = $this->footballData->getCompetition($code);
-
-            if (!$standings || !$competition) {
-                abort(404, 'Standings not found');
-            }
-
-            return view('football.standings', compact('standings', 'competition'));
-        } catch (\Exception $e) {
-            \Log::error('Error fetching standings for ' . $code . ': ' . $e->getMessage());
-            abort(404, 'Unable to load standings');
-        }
-    }
-
-    /**
-     * Get top scorers for a competition
-     */
-    public function footballScorers($code)
-    {
-        try {
-            $scorers = $this->footballData->getScorers($code);
-            $competition = $this->footballData->getCompetition($code);
-
-            return view('football.scorers', compact('scorers', 'competition'));
-        } catch (\Exception $e) {
-            \Log::error('Error fetching scorers for ' . $code . ': ' . $e->getMessage());
-            return view('football.scorers', [
-                'scorers' => [],
-                'competition' => null,
-                'error' => 'Unable to load scorers'
-            ]);
-        }
-    }
-
-    /**
-     * Get API status
-     */
-    public function footballApiStatus()
-    {
-        try {
-            $status = $this->footballData->getApiStatus();
-            
-            return view('football.status', compact('status'));
-        } catch (\Exception $e) {
-            \Log::error('Error fetching API status: ' . $e->getMessage());
-            return view('football.status', [
-                'status' => null,
-                'error' => 'Unable to fetch API status'
-            ]);
-        }
-    }
-
-    /**
-     * Football home page
-     */
-    public function footballIndex()
-    {
-        try {
-            $liveMatches = $this->footballData->getMatches(['status' => 'LIVE']);
-            $todayMatches = $this->footballData->getMatches([
-                'dateFrom' => Carbon::today()->format('Y-m-d'),
-                'dateTo' => Carbon::today()->format('Y-m-d'),
-            ]);
-            $competitions = $this->footballData->getCompetitions();
-            
-            // Filter for major competitions
-            $majorCompetitions = collect($competitions)->filter(function($comp) {
-                return in_array($comp['code'], ['PL', 'CL', 'PD', 'SA', 'BL1', 'FL1', 'WC', 'EC']);
-            });
-
-            return view('football.index', compact('liveMatches', 'todayMatches', 'competitions', 'majorCompetitions'));
-        } catch (\Exception $e) {
-            \Log::error('Error in football index: ' . $e->getMessage());
-            return view('football.index', [
-                'liveMatches' => [],
-                'todayMatches' => [],
-                'competitions' => [],
-                'majorCompetitions' => collect([]),
-                'error' => 'Unable to load football data'
-            ]);
-        }
-    }
-
-    /**
-     * AJAX endpoint for refreshing live scores
-     */
-    public function refreshLiveScores()
-    {
-        try {
-            $matches = $this->footballData->getMatches(['status' => 'LIVE']);
-            
-            $html = '';
-            if (count($matches) > 0) {
-                foreach ($matches as $match) {
-                    $html .= view('partials.live-score-item', ['match' => $match])->render();
-                }
-            } else {
-                // Show upcoming matches if no live
-                $todayMatches = $this->footballData->getMatches([
-                    'dateFrom' => Carbon::today()->format('Y-m-d'),
-                    'dateTo' => Carbon::today()->format('Y-m-d'),
-                    'status' => 'SCHEDULED'
-                ]);
-                
-                $upcoming = array_slice($todayMatches, 0, 3);
-                foreach ($upcoming as $match) {
-                    $html .= view('partials.upcoming-match-item', ['match' => $match])->render();
+            foreach ($topLeagues as $slug) {
+                $league = League::where('slug', $slug)->first();
+                if ($league) {
+                    $standings[$slug] = [
+                        'league' => $league,
+                        'teams' => Team::where('league_id', $league->id)
+                            ->orderByRaw('(wins * 3) + draws DESC')
+                            ->take(5)
+                            ->get()
+                    ];
                 }
             }
 
-            return response()->json([
-                'success' => true,
-                'html' => $html,
-                'count' => count($matches),
-                'timestamp' => now()->toDateTimeString(),
-            ]);
+            return view('football.live', compact('liveEvents', 'footballLeagues', 'standings'));
+
         } catch (\Exception $e) {
-            \Log::error('Error refreshing live scores: ' . $e->getMessage());
-            return response()->json([
-                'success' => false,
-                'message' => 'Unable to refresh scores',
-            ], 500);
+            \Log::error('Football live page error: ' . $e->getMessage());
+            
+            return view('football.live', [
+                'liveEvents' => [],
+                'footballLeagues' => [],
+                'standings' => [],
+                'error' => $e->getMessage()
+            ]);
         }
     }
+    public function calculateTeamWins()
+{
+    $teams = \App\Models\Team::with('league')
+        ->whereHas('league', function($query) {
+            $query->where('sport_type', 'soccer');
+        })
+        ->get()
+        ->map(function ($team) {
+            // Calculate wins from home events
+            $homeWins = \App\Models\SportsEvent::where('home_team_id', $team->id)
+                ->where('status', 'finished')
+                ->whereColumn('home_team_score', '>', 'away_team_score')
+                ->count();
+            
+            // Calculate wins from away events
+            $awayWins = \App\Models\SportsEvent::where('away_team_id', $team->id)
+                ->where('status', 'finished')
+                ->whereColumn('away_team_score', '>', 'home_team_score')
+                ->count();
+            
+            $team->total_wins = $homeWins + $awayWins;
+            return $team;
+        })
+        ->sortByDesc('total_wins')
+        ->take(5)
+        ->values();
 
-    /**
-     * Get football statistics for dashboard
-     */
-    public function footballStats()
+    return $teams;
+}
+    private function formatEvent($event): array
     {
         try {
-            $stats = [
-                'live_matches' => count($this->footballData->getMatches(['status' => 'LIVE'])),
-                'today_matches' => count($this->footballData->getMatches([
-                    'dateFrom' => Carbon::today()->format('Y-m-d'),
-                    'dateTo' => Carbon::today()->format('Y-m-d'),
-                ])),
-                'competitions' => count($this->footballData->getCompetitions()),
-                'api_status' => $this->footballData->getApiStatus(),
+            $time = Carbon::parse($event->event_date)->format('H:i');
+            $status = $event->status;
+            $isLive = $status === 'live';
+            
+            $timeElapsed = '';
+            if ($isLive) {
+                $start = Carbon::parse($event->event_date);
+                $now = Carbon::now();
+                if ($start->lt($now)) {
+                    $diff = $start->diff($now);
+                    $timeElapsed = $diff->h > 0 ? $diff->h . "'" : $diff->i . "'";
+                }
+            }
+
+            return [
+                'id' => $event->id,
+                'home_team' => [
+                    'id' => $event->homeTeam->id ?? 0,
+                    'name' => $event->homeTeam->name ?? 'Unknown',
+                    'short_name' => $event->homeTeam->short_name ?? 'UNK',
+                    'logo' => $event->homeTeam->logo ?? null,
+                    'score' => $event->home_team_score,
+                ],
+                'away_team' => [
+                    'id' => $event->awayTeam->id ?? 0,
+                    'name' => $event->awayTeam->name ?? 'Unknown',
+                    'short_name' => $event->awayTeam->short_name ?? 'UNK',
+                    'logo' => $event->awayTeam->logo ?? null,
+                    'score' => $event->away_team_score,
+                ],
+                'league' => [
+                    'id' => $event->league->id ?? 0,
+                    'name' => $event->league->name ?? 'Unknown League',
+                    'logo' => $event->league->logo ?? null,
+                ],
+                'time' => $time,
+                'status' => $status,
+                'time_elapsed' => $timeElapsed,
+                'venue' => $event->venue,
+                'is_live' => $isLive,
+                'is_finished' => $status === 'finished',
+                'is_scheduled' => $status === 'scheduled',
             ];
-
-            return response()->json([
-                'success' => true,
-                'stats' => $stats,
-                'timestamp' => now()->toDateTimeString(),
-            ]);
         } catch (\Exception $e) {
-            \Log::error('Error fetching football stats: ' . $e->getMessage());
-            return response()->json([
-                'success' => false,
-                'message' => 'Unable to fetch statistics',
-            ], 500);
+            \Log::error('Error formatting event: ' . $e->getMessage());
+            return [
+                'id' => $event->id ?? 0,
+                'home_team' => ['name' => 'Error', 'score' => 0],
+                'away_team' => ['name' => 'Error', 'score' => 0],
+                'league' => ['name' => 'Error'],
+                'time' => '00:00',
+                'status' => 'error',
+                'is_live' => false,
+                'is_finished' => false,
+                'is_scheduled' => false,
+            ];
         }
     }
 
-    /**
-     * Get match by ID
-     */
-    public function footballMatch($id)
+    private function getMockScorers(int $limit = 5): array
     {
-        try {
-            // Note: Football-Data.org doesn't have direct match endpoint
-            // We'll need to search through today's matches
-            $todayMatches = $this->footballData->getMatches([
-                'dateFrom' => Carbon::today()->subDays(1)->format('Y-m-d'),
-                'dateTo' => Carbon::today()->addDays(1)->format('Y-m-d'),
-            ]);
-            
-            $match = collect($todayMatches)->firstWhere('id', $id);
-            
-            if (!$match) {
-                abort(404, 'Match not found');
-            }
+        return [
+            [
+                'player' => [
+                    'id' => 1,
+                    'name' => 'Erling Haaland',
+                    'nationality' => 'Norway',
+                    'position' => 'Forward',
+                    'dateOfBirth' => '2000-07-21',
+                ],
+                'team' => [
+                    'id' => 65,
+                    'name' => 'Manchester City',
+                    'logo' => 'https://crests.football-data.org/65.png',
+                ],
+                'goals' => 18,
+                'assists' => 5,
+                'penalties' => 3,
+                'playedMatches' => 22,
+            ],
+            [
+                'player' => [
+                    'id' => 2,
+                    'name' => 'Mohamed Salah',
+                    'nationality' => 'Egypt',
+                    'position' => 'Forward',
+                    'dateOfBirth' => '1992-06-15',
+                ],
+                'team' => [
+                    'id' => 64,
+                    'name' => 'Liverpool',
+                    'logo' => 'https://crests.football-data.org/64.png',
+                ],
+                'goals' => 15,
+                'assists' => 8,
+                'penalties' => 2,
+                'playedMatches' => 24,
+            ],
+            [
+                'player' => [
+                    'id' => 3,
+                    'name' => 'Harry Kane',
+                    'nationality' => 'England',
+                    'position' => 'Forward',
+                    'dateOfBirth' => '1993-07-28',
+                ],
+                'team' => [
+                    'id' => 5,
+                    'name' => 'Bayern Munich',
+                    'logo' => 'https://crests.football-data.org/5.png',
+                ],
+                'goals' => 22,
+                'assists' => 6,
+                'penalties' => 4,
+                'playedMatches' => 21,
+            ],
+            [
+                'player' => [
+                    'id' => 4,
+                    'name' => 'Kylian Mbappé',
+                    'nationality' => 'France',
+                    'position' => 'Forward',
+                    'dateOfBirth' => '1998-12-20',
+                ],
+                'team' => [
+                    'id' => 524,
+                    'name' => 'Paris Saint-Germain',
+                    'logo' => 'https://crests.football-data.org/524.png',
+                ],
+                'goals' => 20,
+                'assists' => 4,
+                'penalties' => 5,
+                'playedMatches' => 23,
+            ],
+            [
+                'player' => [
+                    'id' => 5,
+                    'name' => 'Victor Osimhen',
+                    'nationality' => 'Nigeria',
+                    'position' => 'Forward',
+                    'dateOfBirth' => '1998-12-29',
+                ],
+                'team' => [
+                    'id' => 113,
+                    'name' => 'Napoli',
+                    'logo' => 'https://crests.football-data.org/113.png',
+                ],
+                'goals' => 12,
+                'assists' => 3,
+                'penalties' => 1,
+                'playedMatches' => 20,
+            ],
+        ];
+    }
 
-            // Get related matches from same competition
-            $relatedMatches = collect($todayMatches)->filter(function($m) use ($match) {
-                return $m['competition']['id'] == $match['competition']['id'] && $m['id'] != $match['id'];
-            })->take(3);
-
-            return view('football.match', compact('match', 'relatedMatches'));
-        } catch (\Exception $e) {
-            \Log::error('Error fetching football match ' . $id . ': ' . $e->getMessage());
-            abort(404, 'Unable to load match details');
-        }
+    private function getMockNews(int $limit = 4): array
+    {
+        return [
+            [
+                'title' => 'Major Transfer Rumors Heating Up',
+                'excerpt' => 'Top European clubs are in a bidding war for the young sensation from Brazil.',
+                'source' => 'Sky Sports',
+                'published_at' => now()->subHours(2)->format('Y-m-d H:i:s'),
+                'image' => 'https://images.unsplash.com/photo-1575361204480-aadea25e6e68?w=800',
+                'url' => '#',
+                'category' => 'Transfers',
+            ],
+            [
+                'title' => 'Champions League Quarterfinals Draw',
+                'excerpt' => 'Exciting matchups revealed for the next round of Champions League.',
+                'source' => 'UEFA',
+                'published_at' => now()->subHours(5)->format('Y-m-d H:i:s'),
+                'image' => 'https://images.unsplash.com/photo-1598880940080-ff9a29891b85?w=800',
+                'url' => '#',
+                'category' => 'Champions League',
+            ],
+            [
+                'title' => 'Injury Update: Star Player Returns',
+                'excerpt' => 'Key midfielder returns to training after month-long absence.',
+                'source' => 'BBC Sport',
+                'published_at' => now()->subHours(8)->format('Y-m-d H:i:s'),
+                'image' => 'https://images.unsplash.com/photo-1574623452334-1e0ac2b3ccb4?w=800',
+                'url' => '#',
+                'category' => 'Injuries',
+            ],
+            [
+                'title' => 'Manager Press Conference Highlights',
+                'excerpt' => 'Top managers discuss upcoming fixtures and team strategies.',
+                'source' => 'ESPN',
+                'published_at' => now()->subHours(12)->format('Y-m-d H:i:s'),
+                'image' => 'https://images.unsplash.com/photo-1529900748604-07564a03e7a6?w=800',
+                'url' => '#',
+                'category' => 'Press Conference',
+            ],
+        ];
     }
 }
