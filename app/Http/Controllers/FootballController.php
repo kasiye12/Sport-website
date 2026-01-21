@@ -169,63 +169,64 @@ class FootballController extends Controller
             ]);
         }
     }
+    
     /**
- * Get live scores with auto-refresh
- */
-public function liveScores(Request $request)
-{
-    try {
-        // Get live matches from database
-        $liveEvents = SportsEvent::with(['homeTeam', 'awayTeam', 'league'])
-            ->whereHas('league', function($query) {
-                $query->where('sport_type', 'soccer');
-            })
-            ->where('status', 'live')
-            ->orderBy('event_date')
-            ->get()
-            ->map(function ($event) {
-                $eventArray = $this->formatEvent($event);
-                
-                // Add match minute from statistics if available
-                $statistics = json_decode($event->statistics ?? '{}', true);
-                if (isset($statistics['match_status']) && in_array($statistics['match_status'], ['LIVE', 'IN_PLAY'])) {
-                    $eventArray['match_minute'] = $event->match_minute ?? 'LIVE';
-                    $eventArray['is_live'] = true;
+     * Get live scores with auto-refresh
+     */
+    public function liveScores(Request $request)
+    {
+        try {
+            // Get live matches from database
+            $liveEvents = SportsEvent::with(['homeTeam', 'awayTeam', 'league'])
+                ->whereHas('league', function($query) {
+                    $query->where('sport_type', 'soccer');
+                })
+                ->where('status', 'live')
+                ->orderBy('event_date')
+                ->get()
+                ->map(function ($event) {
+                    $eventArray = $this->formatEvent($event);
+                    
+                    // Add match minute from statistics if available
+                    $statistics = json_decode($event->statistics ?? '{}', true);
+                    if (isset($statistics['match_status']) && in_array($statistics['match_status'], ['LIVE', 'IN_PLAY'])) {
+                        $eventArray['match_minute'] = $event->match_minute ?? 'LIVE';
+                        $eventArray['is_live'] = true;
+                    }
+                    
+                    return $eventArray;
+                });
+
+            // Get live matches from API for comparison
+            $apiLiveScores = Cache::remember('api_live_scores', 30, function () {
+                try {
+                    return $this->footballData->getMatches(['status' => 'LIVE']);
+                } catch (\Exception $e) {
+                    return [];
                 }
-                
-                return $eventArray;
             });
 
-        // Get live matches from API for comparison
-        $apiLiveScores = Cache::remember('api_live_scores', 30, function () {
-            try {
-                return $this->footballData->getMatches(['status' => 'LIVE']);
-            } catch (\Exception $e) {
-                return [];
-            }
-        });
+            $timestamp = now()->format('H:i:s');
+            $refreshIn = 30; // seconds
 
-        $timestamp = now()->format('H:i:s');
-        $refreshIn = 30; // seconds
+            return response()->json([
+                'success' => true,
+                'liveEvents' => $liveEvents,
+                'apiLiveCount' => count($apiLiveScores),
+                'timestamp' => $timestamp,
+                'refreshIn' => $refreshIn,
+                'totalLive' => $liveEvents->count(),
+            ]);
 
-        return response()->json([
-            'success' => true,
-            'liveEvents' => $liveEvents,
-            'apiLiveCount' => count($apiLiveScores),
-            'timestamp' => $timestamp,
-            'refreshIn' => $refreshIn,
-            'totalLive' => $liveEvents->count(),
-        ]);
-
-    } catch (\Exception $e) {
-        return response()->json([
-            'success' => false,
-            'error' => $e->getMessage(),
-            'liveEvents' => [],
-            'timestamp' => now()->format('H:i:s'),
-        ], 500);
+        } catch (\Exception $e) {
+            return response()->json([
+                'success' => false,
+                'error' => $e->getMessage(),
+                'liveEvents' => [],
+                'timestamp' => now()->format('H:i:s'),
+            ], 500);
+        }
     }
-}
 
     /**
      * Football matches listing
@@ -284,7 +285,7 @@ public function liveScores(Request $request)
     }
 
     /**
-     * Competition details
+     * Competition details - FIXED VERSION
      */
     public function competition($code)
     {
@@ -294,9 +295,17 @@ public function liveScores(Request $request)
                 try {
                     return $this->footballData->getCompetition($code);
                 } catch (\Exception $e) {
+                    \Log::error("Error fetching competition {$code}: " . $e->getMessage());
                     return null;
                 }
             });
+
+            // Initialize variables
+            $league = null;
+            $matches = [];
+            $standings = [];
+            $scorers = [];
+            $isFromApi = false;
 
             if (!$competition) {
                 // Fallback to database
@@ -315,37 +324,60 @@ public function liveScores(Request $request)
                         return $this->formatEvent($event);
                     });
 
-                return view('football.competition', [
-                    'league' => $league,
-                    'matches' => $matches,
-                    'standings' => collect(),
-                    'isFromApi' => false
-                ]);
+                $isFromApi = false;
+            } else {
+                // Get data from API
+                $isFromApi = true;
+                
+                // Get standings from API
+                $standings = Cache::remember("standings_{$code}", 3600, function () use ($code) {
+                    try {
+                        return $this->footballData->getStandings($code);
+                    } catch (\Exception $e) {
+                        \Log::error("Error fetching standings for {$code}: " . $e->getMessage());
+                        return [];
+                    }
+                });
+
+                // Get matches from API
+                $matches = Cache::remember("matches_{$code}", 1800, function () use ($code) {
+                    try {
+                        return $this->footballData->getMatches(['competitions' => $code], 10);
+                    } catch (\Exception $e) {
+                        \Log::error("Error fetching matches for {$code}: " . $e->getMessage());
+                        return [];
+                    }
+                });
+
+                // Get top scorers from API - ADDED THIS
+                $scorers = Cache::remember("scorers_{$code}", 3600, function () use ($code) {
+                    try {
+                        return $this->footballData->getScorers($code, 10);
+                    } catch (\Exception $e) {
+                        \Log::error("Error fetching scorers for {$code}: " . $e->getMessage());
+                        return $this->getMockScorers(10);
+                    }
+                });
+
+                // Try to find league in database
+                $league = League::where('external_id', $competition['id'] ?? '')
+                    ->orWhere('api_code', $code)
+                    ->orWhere('slug', $code)
+                    ->first();
             }
 
-            // Get standings from API
-            $standings = Cache::remember("standings_{$code}", 3600, function () use ($code) {
-                try {
-                    return $this->footballData->getStandings($code);
-                } catch (\Exception $e) {
-                    return [];
-                }
-            });
-
-            // Get matches from API
-            $apiMatches = Cache::remember("matches_{$code}", 1800, function () use ($code) {
-                try {
-                    return $this->footballData->getMatches(['competitions' => $code], 10);
-                } catch (\Exception $e) {
-                    return [];
-                }
-            });
+            // Ensure scorers is always an array
+            if (!is_array($scorers)) {
+                $scorers = [];
+            }
 
             return view('football.competition', [
                 'competition' => $competition,
+                'league' => $league,
                 'standings' => $standings,
-                'matches' => $apiMatches,
-                'isFromApi' => true
+                'matches' => $matches,
+                'scorers' => $scorers, // ADDED THIS LINE - was missing
+                'isFromApi' => $isFromApi
             ]);
 
         } catch (\Exception $e) {

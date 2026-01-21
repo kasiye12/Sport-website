@@ -213,6 +213,92 @@ class HomeController extends Controller
 
     return $teams;
 }
+public function getLiveScores()
+{
+    $liveEvents = \App\Models\SportsEvent::with(['homeTeam', 'awayTeam', 'league'])
+        ->whereIn('status', ['live', 'finished', 'scheduled'])
+        ->where('event_date', '>=', now()->subHours(6))
+        ->orderByRaw("CASE 
+            WHEN status = 'live' THEN 1
+            WHEN status = 'scheduled' THEN 2
+            WHEN status = 'finished' THEN 3
+            ELSE 4 END")
+        ->orderBy('event_date')
+        ->take(8)
+        ->get();
+
+    $html = view('partials.live-scores', compact('liveEvents'))->render();
+    
+    return response()->json([
+        'success' => true,
+        'html' => $html
+    ]);
+}
+
+public function getUpcomingEvents()
+{
+    $upcomingEvents = \App\Models\SportsEvent::with(['homeTeam', 'awayTeam', 'league'])
+        ->where('status', 'scheduled')
+        ->where('event_date', '>=', now())
+        ->orderBy('event_date')
+        ->take(3)
+        ->get();
+
+    $html = view('partials.upcoming-events', compact('upcomingEvents'))->render();
+    
+    return response()->json([
+        'success' => true,
+        'html' => $html
+    ]);
+}
+
+public function getStats()
+{
+    return response()->json([
+        'success' => true,
+        'events_count' => \App\Models\SportsEvent::count(),
+        'live_count' => \App\Models\SportsEvent::where('status', 'live')->count(),
+        'teams_count' => \App\Models\Team::count(),
+        'leagues_count' => \App\Models\League::count()
+    ]);
+}
+
+public function getTopTeams()
+{
+    $footballTeams = \App\Models\Team::with('league')
+        ->whereHas('league', function($query) {
+            $query->where('sport_type', 'soccer');
+        })
+        ->take(8)
+        ->get();
+    
+    $topTeams = collect();
+    foreach ($footballTeams as $team) {
+        $homeWins = \App\Models\SportsEvent::where('home_team_id', $team->id)
+            ->where('status', 'finished')
+            ->whereColumn('home_team_score', '>', 'away_team_score')
+            ->count();
+        
+        $awayWins = \App\Models\SportsEvent::where('away_team_id', $team->id)
+            ->where('status', 'finished')
+            ->whereColumn('away_team_score', '>', 'home_team_score')
+            ->count();
+        
+        $totalWins = $homeWins + $awayWins;
+        
+        $team->total_wins = $totalWins;
+        $topTeams->push($team);
+    }
+    
+    $topTeams = $topTeams->sortByDesc('total_wins')->take(5);
+    
+    $html = view('partials.top-teams', compact('topTeams'))->render();
+    
+    return response()->json([
+        'success' => true,
+        'html' => $html
+    ]);
+}
     private function formatEvent($event): array
     {
         try {

@@ -92,28 +92,76 @@ class FootballDataService
     }
 
     /**
+     * Get specific competition by code or ID
+     */
+    public function getCompetition($identifier): ?array
+    {
+        $cacheKey = "competition_{$identifier}";
+        
+        return Cache::remember($cacheKey, 3600, function () use ($identifier) {
+            try {
+                // Try to get by competition code (like "PL", "CL", etc.)
+                $response = $this->client->get("competitions/{$identifier}");
+                $data = json_decode($response->getBody(), true);
+                
+                return $data;
+            } catch (\Exception $e) {
+                Log::error("Failed to fetch competition {$identifier}: " . $e->getMessage());
+                return null;
+            }
+        });
+    }
+
+    /**
      * Get matches (optionally for a specific competition)
+     * Accepts either competitionCode as string OR filters as array
      */
     public function getMatches(
-        ?string $competitionCode = null,
+        $competitionCodeOrFilters = null,
         ?string $dateFrom = null,
         ?string $dateTo = null,
         ?string $status = null
     ): array {
-        $cacheKey = md5("matches_{$competitionCode}_{$dateFrom}_{$dateTo}_{$status}");
+        // Determine if first parameter is competition code or filters array
+        $competitionCode = null;
+        $additionalFilters = [];
         
-        return Cache::remember($cacheKey, 300, function () use ($competitionCode, $dateFrom, $dateTo, $status) {
+        if (is_array($competitionCodeOrFilters)) {
+            // First parameter is filters array
+            $additionalFilters = $competitionCodeOrFilters;
+        } else {
+            // First parameter is competition code (or null)
+            $competitionCode = $competitionCodeOrFilters;
+            
+            // If status is passed as fourth parameter, add it to filters
+            if ($status) {
+                $additionalFilters['status'] = $status;
+            }
+        }
+
+        $cacheKey = md5("matches_{$competitionCode}_{$dateFrom}_{$dateTo}_" . json_encode($additionalFilters));
+        
+        return Cache::remember($cacheKey, 300, function () use ($competitionCode, $dateFrom, $dateTo, $additionalFilters) {
             try {
                 $endpoint = $competitionCode
                     ? "competitions/{$competitionCode}/matches"
                     : 'matches';
 
+                // Build query parameters
                 $query = array_filter([
                     'dateFrom' => $dateFrom,
                     'dateTo'   => $dateTo,
-                    'status'   => $status,
-                    'limit'    => 50,
                 ]);
+
+                // Merge with additional filters
+                if (!empty($additionalFilters) && is_array($additionalFilters)) {
+                    $query = array_merge($query, $additionalFilters);
+                }
+
+                // Add limit if not already specified
+                if (!isset($query['limit'])) {
+                    $query['limit'] = 50;
+                }
 
                 $response = $this->client->get($endpoint, ['query' => $query]);
                 $data = json_decode($response->getBody(), true);
@@ -128,11 +176,11 @@ class FootballDataService
     }
 
     /**
-     * Get live matches
+     * Get live matches - supports both old and new calling patterns
      */
     public function getLiveMatches(): array
     {
-        return $this->getMatches(null, null, null, 'LIVE');
+        return $this->getMatches(['status' => 'LIVE']);
     }
 
     /**
@@ -142,6 +190,14 @@ class FootballDataService
     {
         $today = now()->format('Y-m-d');
         return $this->getMatches(null, $today, $today);
+    }
+
+    /**
+     * Get matches with filters array (new method for clarity)
+     */
+    public function getMatchesWithFilters(array $filters = []): array
+    {
+        return $this->getMatches($filters);
     }
 
     /**

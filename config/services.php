@@ -8,8 +8,10 @@ return [
     ],
     
     'football_data' => [
-        'key' => env('c586418012cb4968bec50f32c8523956'),
+        'key' => env('FOOTBALL_DATA_API_KEY'),
+        'base_uri' => 'https://api.football-data.org/v4/',
     ],
+ 
     
     'the_odds_api' => [
         'key' => env('THE_ODDS_API_KEY'),

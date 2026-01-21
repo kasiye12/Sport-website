@@ -1,3 +1,49 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+
+/* Comment System Styles */
+.comment-item {
+    transition: all 0.2s ease;
+}
+
+.comment-item:hover {
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+}
+
+.comment-actions-menu {
+    min-width: 160px;
+}
+
+.replies-container {
+    max-height: 500px;
+    overflow-y: auto;
+}
+
+.reply-item {
+    transition: background-color 0.2s ease;
+}
+
+.reply-item:hover {
+    background-color: rgba(243, 244, 246, 0.5);
+}
+
+/* Scrollbar styling for replies container */
+.replies-container::-webkit-scrollbar {
+    width: 6px;
+}
+
+.replies-container::-webkit-scrollbar-track {
+    background: #f1f1f1;
+    border-radius: 3px;
+}
+
+.replies-container::-webkit-scrollbar-thumb {
+    background: #c1c1c1;
+    border-radius: 3px;
+}
+
+.replies-container::-webkit-scrollbar-thumb:hover {
+    background: #a1a1a1;
+}

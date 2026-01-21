@@ -28,7 +28,7 @@
                     @endif
                     <span class="text-sm bg-white/20 px-3 py-1 rounded-full">
                         <i class="fas fa-futbol mr-1"></i>
-                        Matchday: {{ $currentMatchday ?? '?' }}
+                        Matchday: {{ $competition['currentSeason']['currentMatchday'] ?? '?' }}
                     </span>
                 </div>
             </div>
@@ -59,7 +59,7 @@
     <div id="standings" class="mb-12">
         <h2 class="text-2xl font-bold text-gray-800 mb-4">Standings</h2>
         
-        @if(isset($standings['standings']) && count($standings['standings']) > 0)
+        @if(!empty($standings) && isset($standings['standings']) && is_array($standings['standings']) && count($standings['standings']) > 0)
             @foreach($standings['standings'] as $standing)
             <div class="bg-white rounded-lg shadow overflow-hidden mb-6">
                 <div class="bg-gray-50 px-6 py-3">
@@ -83,14 +83,14 @@
                             @foreach($standing['table'] ?? [] as $team)
                             <tr class="@if($team['position'] <= 4) bg-green-50 @elseif($team['position'] >= 18) bg-red-50 @endif hover:bg-gray-50">
                                 <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
-                                    {{ $team['position'] }}
+                                    {{ $team['position'] ?? '' }}
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap">
                                     <div class="flex items-center">
                                         <img src="{{ $team['team']['crest'] ?? 'https://via.placeholder.com/24' }}" 
-                                             alt="{{ $team['team']['name'] }}" 
+                                             alt="{{ $team['team']['name'] ?? '' }}" 
                                              class="h-6 w-6 mr-3">
-                                        <span class="font-medium">{{ $team['team']['shortName'] ?? $team['team']['name'] }}</span>
+                                        <span class="font-medium">{{ $team['team']['shortName'] ?? $team['team']['name'] ?? 'Unknown' }}</span>
                                     </div>
                                 </td>
                                 <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
@@ -131,20 +131,20 @@
     <div id="matches" class="mb-12">
         <h2 class="text-2xl font-bold text-gray-800 mb-4">Recent Matches</h2>
         
-        @if(count($matches) > 0)
+        @if(!empty($matches) && is_array($matches) && count($matches) > 0)
         <div class="space-y-4">
             @foreach($matches as $match)
             <div class="bg-white rounded-lg shadow hover:shadow-md transition overflow-hidden">
                 <div class="md:flex">
                     <div class="bg-gray-800 text-white p-4 md:w-32 text-center flex flex-col justify-center">
-                        <div class="text-sm">{{ date('M d, Y', strtotime($match['utcDate'])) }}</div>
-                        <div class="text-lg font-bold">{{ date('H:i', strtotime($match['utcDate'])) }}</div>
+                        <div class="text-sm">{{ isset($match['utcDate']) ? date('M d, Y', strtotime($match['utcDate'])) : 'TBD' }}</div>
+                        <div class="text-lg font-bold">{{ isset($match['utcDate']) ? date('H:i', strtotime($match['utcDate'])) : 'TBD' }}</div>
                         <div class="mt-2">
                             <span class="inline-block px-2 py-1 text-xs 
-                                @if($match['status'] == 'LIVE') bg-red-600
-                                @elseif($match['status'] == 'FINISHED') bg-green-600
+                                @if(isset($match['status']) && $match['status'] == 'LIVE') bg-red-600
+                                @elseif(isset($match['status']) && $match['status'] == 'FINISHED') bg-green-600
                                 @else bg-blue-600 @endif rounded">
-                                {{ $match['status'] }}
+                                {{ $match['status'] ?? 'SCHEDULED' }}
                             </span>
                         </div>
                     </div>
@@ -153,14 +153,14 @@
                         <div class="flex items-center justify-between">
                             <div class="flex items-center flex-1">
                                 <img src="{{ $match['homeTeam']['crest'] ?? 'https://via.placeholder.com/40' }}" 
-                                     alt="" class="h-10 w-10 mr-3">
+                                     alt="{{ $match['homeTeam']['name'] ?? 'Home Team' }}" class="h-10 w-10 mr-3">
                                 <div>
-                                    <div class="font-bold">{{ $match['homeTeam']['shortName'] ?? $match['homeTeam']['name'] }}</div>
+                                    <div class="font-bold">{{ $match['homeTeam']['shortName'] ?? $match['homeTeam']['name'] ?? 'Home' }}</div>
                                 </div>
                             </div>
                             
                             <div class="text-center mx-4">
-                                @if($match['status'] == 'SCHEDULED')
+                                @if(isset($match['status']) && $match['status'] == 'SCHEDULED')
                                 <div class="text-gray-500">VS</div>
                                 @else
                                 <div class="text-2xl font-bold">
@@ -171,10 +171,10 @@
                             
                             <div class="flex items-center flex-1 justify-end">
                                 <div class="text-right mr-3">
-                                    <div class="font-bold">{{ $match['awayTeam']['shortName'] ?? $match['awayTeam']['name'] }}</div>
+                                    <div class="font-bold">{{ $match['awayTeam']['shortName'] ?? $match['awayTeam']['name'] ?? 'Away' }}</div>
                                 </div>
                                 <img src="{{ $match['awayTeam']['crest'] ?? 'https://via.placeholder.com/40' }}" 
-                                     alt="" class="h-10 w-10">
+                                     alt="{{ $match['awayTeam']['name'] ?? 'Away Team' }}" class="h-10 w-10">
                             </div>
                         </div>
                         
@@ -199,7 +199,7 @@
     </div>
 
     <!-- Top Scorers -->
-    @if(count($scorers) > 0)
+    @if(!empty($scorers) && is_array($scorers) && count($scorers) > 0)
     <div id="scorers" class="mb-12">
         <h2 class="text-2xl font-bold text-gray-800 mb-4">Top Scorers</h2>
         
@@ -233,9 +233,9 @@
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
                                 <div class="flex items-center">
-                                    <img src="{{ $scorer['team']['crest'] ?? 'https://via.placeholder.com/24' }}" 
-                                         alt="" class="h-6 w-6 mr-2">
-                                    <span class="text-sm text-gray-900">{{ $scorer['team']['shortName'] ?? 'Unknown' }}</span>
+                                    <img src="{{ $scorer['team']['crest'] ?? $scorer['team']['logo'] ?? 'https://via.placeholder.com/24' }}" 
+                                         alt="{{ $scorer['team']['name'] ?? 'Team' }}" class="h-6 w-6 mr-2">
+                                    <span class="text-sm text-gray-900">{{ $scorer['team']['shortName'] ?? $scorer['team']['name'] ?? 'Unknown' }}</span>
                                 </div>
                             </td>
                             <td class="px-6 py-4 whitespace-nowrap">
@@ -254,47 +254,80 @@
             </div>
         </div>
     </div>
+    @else
+    <div id="scorers" class="mb-12">
+        <div class="bg-white rounded-lg shadow p-8 text-center">
+            <i class="fas fa-user-slash text-gray-300 text-4xl mb-4"></i>
+            <h3 class="text-lg font-medium text-gray-700 mb-2">Top scorers not available</h3>
+            <p class="text-gray-500">Top scorer data is not available for this competition.</p>
+        </div>
+    </div>
     @endif
 </div>
 
 @push('scripts')
 <script>
 // Tab switching
-document.querySelectorAll('nav a').forEach(link => {
-    link.addEventListener('click', function(e) {
-        e.preventDefault();
-        
-        // Remove active class from all links
-        document.querySelectorAll('nav a').forEach(l => {
-            l.classList.remove('border-blue-500', 'text-blue-600');
-            l.classList.add('border-transparent', 'text-gray-500');
-        });
-        
-        // Add active class to clicked link
-        this.classList.remove('border-transparent', 'text-gray-500');
-        this.classList.add('border-blue-500', 'text-blue-600');
-        
-        // Show corresponding section
-        const targetId = this.getAttribute('href').substring(1);
-        const sections = ['standings', 'matches', 'scorers'];
-        
+document.addEventListener('DOMContentLoaded', function() {
+    const navLinks = document.querySelectorAll('nav a');
+    const sections = ['standings', 'matches', 'scorers'];
+    
+    // Function to show a specific section
+    function showSection(sectionId) {
         sections.forEach(section => {
             const element = document.getElementById(section);
             if (element) {
-                if (section === targetId) {
+                if (section === sectionId) {
                     element.style.display = 'block';
                 } else {
                     element.style.display = 'none';
                 }
             }
         });
+        
+        // Update active tab
+        navLinks.forEach(link => {
+            link.classList.remove('border-blue-500', 'text-blue-600');
+            link.classList.add('border-transparent', 'text-gray-500');
+            
+            if (link.getAttribute('href') === `#${sectionId}`) {
+                link.classList.remove('border-transparent', 'text-gray-500');
+                link.classList.add('border-blue-500', 'text-blue-600');
+            }
+        });
+    }
+    
+    // Add click event listeners to navigation links
+    navLinks.forEach(link => {
+        link.addEventListener('click', function(e) {
+            e.preventDefault();
+            
+            const targetId = this.getAttribute('href').substring(1);
+            showSection(targetId);
+            
+            // Update URL hash without scrolling
+            history.pushState(null, null, `#${targetId}`);
+        });
     });
-});
-
-// Show standings by default
-document.addEventListener('DOMContentLoaded', function() {
-    document.getElementById('matches').style.display = 'none';
-    document.getElementById('scorers').style.display = 'none';
+    
+    // Check URL hash on page load
+    const hash = window.location.hash.substring(1);
+    if (sections.includes(hash)) {
+        showSection(hash);
+    } else {
+        // Show standings by default
+        showSection('standings');
+    }
+    
+    // Handle browser back/forward buttons
+    window.addEventListener('popstate', function() {
+        const hash = window.location.hash.substring(1);
+        if (sections.includes(hash)) {
+            showSection(hash);
+        } else {
+            showSection('standings');
+        }
+    });
 });
 </script>
 @endpush
