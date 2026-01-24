@@ -23,6 +23,12 @@ class League extends Model
         return $this->hasMany(SportsEvent::class);
     }
 
+    // Add an alias for events if you want to use that name
+    public function events()
+    {
+        return $this->sportsEvents();
+    }
+
     // Add this relationship for comments
     public function comments()
     {

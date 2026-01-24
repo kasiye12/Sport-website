@@ -8,7 +8,6 @@
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="{{ asset('js/comments.js') }}"></script>
     <!-- Font Awesome -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     
@@ -175,29 +174,49 @@
                 width: 100%;
             }
         }
+
+        /* Marquee animation */
+        @keyframes marquee {
+            0% { transform: translateX(0); }
+            100% { transform: translateX(-50%); }
+        }
+        
+        .animate-marquee {
+            animation: marquee 30s linear infinite;
+            white-space: nowrap;
+            display: inline-block;
+        }
+        
+        .marquee-container {
+            overflow: hidden;
+            position: relative;
+        }
+        
+        .marquee-container:hover .animate-marquee {
+            animation-play-state: paused;
+        }
     </style>
 </head>
 <body class="bg-gray-50">
     <!-- Top Banner -->
-    <!-- Update the top banner to show football live scores -->
-<div class="bg-black text-white text-sm py-2 px-4">
-    <div class="container mx-auto flex justify-between items-center">
-        <div class="flex items-center space-x-4">
-            <span class="text-red-500 font-bold">
-                <i class="fas fa-broadcast-tower mr-1"></i>LIVE FOOTBALL
-            </span>
-            <div class="overflow-hidden relative" style="width: 300px;">
-                <div class="flex space-x-6 whitespace-nowrap animate-marquee" id="liveFootballScores">
-                    <!-- Will be populated by JavaScript -->
-                    <span>Loading live scores...</span>
+    <div class="bg-black text-white text-sm py-2 px-4">
+        <div class="container mx-auto flex justify-between items-center">
+            <div class="flex items-center space-x-4">
+                <span class="text-red-500 font-bold">
+                    <i class="fas fa-broadcast-tower mr-1"></i>LIVE FOOTBALL
+                </span>
+                <div class="marquee-container" style="width: 300px;">
+                    <div class="flex space-x-6 animate-marquee" id="liveFootballScores">
+                        <!-- Will be populated by JavaScript -->
+                        <span class="text-yellow-300">Loading live scores...</span>
+                    </div>
                 </div>
             </div>
-        </div>
-        <div class="text-xs">
-            {{ now()->format('l, F j, Y') }} | {{ now()->format('g:i A') }} ET
+            <div class="text-xs">
+                {{ now()->format('l, F j, Y') }} | {{ now()->format('g:i A') }} ET
+            </div>
         </div>
     </div>
-</div>
 
     <!-- Main Navigation -->
     <nav class="navbar-gradient shadow-lg">
@@ -206,7 +225,7 @@
                 <!-- Logo -->
                 <div class="flex items-center">
                     <a href="/" class="text-2xl font-bold text-white flex items-center">
-                        <i class="fas fa-basketball-ball mr-2 text-red-500"></i>
+                        <i class="fas fa-futbol mr-2 text-red-500"></i>
                         <span class="text-white">SPORTS</span>
                         <span class="text-red-500 ml-1">NET</span>
                     </a>
@@ -231,12 +250,15 @@
                             <i class="fas fa-chevron-down ml-1 text-xs"></i>
                         </button>
                         <div class="absolute hidden group-hover:block bg-white shadow-xl rounded-lg mt-2 py-3 w-64 z-50">
-                            @foreach(\App\Models\League::take(6)->get() as $league)
-                            <a href="{{ route('events.index', ['league' => $league->id]) }}" 
+                            @php
+                                $leagues = \App\Models\League::take(6)->get() ?? collect();
+                            @endphp
+                            @foreach($leagues as $league)
+                            <a href="{{ route('leagues.show', $league->id) }}" 
                                class="flex items-center px-4 py-3 hover:bg-gray-100 transition">
                                 <div class="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center mr-3">
                                     @php
-                                        $icon = match($league->sport_type) {
+                                        $icon = match($league->sport_type ?? '') {
                                             'soccer' => 'futbol',
                                             'basketball' => 'basketball-ball',
                                             'football' => 'football-ball',
@@ -248,8 +270,8 @@
                                     <i class="fas fa-{{ $icon }} text-gray-600"></i>
                                 </div>
                                 <div>
-                                    <div class="font-medium text-gray-800">{{ $league->name }}</div>
-                                    <div class="text-xs text-gray-500">{{ $league->country }}</div>
+                                    <div class="font-medium text-gray-800">{{ $league->name ?? 'Unknown League' }}</div>
+                                    <div class="text-xs text-gray-500">{{ $league->country ?? '' }}</div>
                                 </div>
                             </a>
                             @endforeach
@@ -261,57 +283,57 @@
                         </div>
                     </div>
 
-                    <!-- In the desktop navigation section, add after "LEAGUES" dropdown -->
-<div class="relative group">
-    <button class="nav-link text-white hover:text-red-300 flex items-center">
-        <i class="fas fa-futbol mr-2"></i>FOOTBALL
-        <i class="fas fa-chevron-down ml-1 text-xs"></i>
-    </button>
-    <div class="absolute hidden group-hover:block bg-white shadow-xl rounded-lg mt-2 py-3 w-64 z-50">
-        <div class="px-4 py-2 text-xs text-gray-500 font-medium">FOOTBALL HUB</div>
-        <a href="{{ route('football.index') }}" class="flex items-center px-4 py-3 hover:bg-gray-100 transition">
-            <div class="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center mr-3">
-                <i class="fas fa-home text-red-600"></i>
-            </div>
-            <div>
-                <div class="font-medium text-gray-800">Football Home</div>
-                <div class="text-xs text-gray-500">Scores, standings & news</div>
-            </div>
-        </a>
-        <a href="{{ route('football.live') }}" class="flex items-center px-4 py-3 hover:bg-gray-100 transition">
-            <div class="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center mr-3">
-                <i class="fas fa-broadcast-tower text-red-600"></i>
-            </div>
-            <div>
-                <div class="font-medium text-gray-800">Live Scores</div>
-                <div class="text-xs text-gray-500">Real-time football action</div>
-            </div>
-        </a>
-        <div class="border-t my-2"></div>
-        <div class="px-4 py-2 text-xs text-gray-500 font-medium">MAJOR LEAGUES</div>
-        <a href="{{ route('football.competition', 'PL') }}" class="flex items-center px-4 py-2 hover:bg-gray-100 transition">
-            <img src="https://crests.football-data.org/PL.png" alt="Premier League" class="w-6 h-6 mr-3">
-            <span class="font-medium text-gray-800">Premier League</span>
-        </a>
-        <a href="{{ route('football.competition', 'CL') }}" class="flex items-center px-4 py-2 hover:bg-gray-100 transition">
-            <img src="https://crests.football-data.org/CL.png" alt="Champions League" class="w-6 h-6 mr-3">
-            <span class="font-medium text-gray-800">Champions League</span>
-        </a>
-        <a href="{{ route('football.competition', 'PD') }}" class="flex items-center px-4 py-2 hover:bg-gray-100 transition">
-            <img src="https://crests.football-data.org/PD.png" alt="La Liga" class="w-6 h-6 mr-3">
-            <span class="font-medium text-gray-800">La Liga</span>
-        </a>
-        <a href="{{ route('football.competition', 'SA') }}" class="flex items-center px-4 py-2 hover:bg-gray-100 transition">
-            <img src="https://crests.football-data.org/SA.png" alt="Serie A" class="w-6 h-6 mr-3">
-            <span class="font-medium text-gray-800">Serie A</span>
-        </a>
-        <div class="border-t mt-2 pt-2">
-            <a href="{{ route('football.matches') }}" class="block text-center text-blue-600 hover:text-blue-800 font-medium px-4 py-2">
-                View All Football
-            </a>
-        </div>
-    </div>
-</div>
+                    <!-- Football Dropdown -->
+                    <div class="relative group">
+                        <button class="nav-link text-white hover:text-red-300 flex items-center">
+                            <i class="fas fa-futbol mr-2"></i>FOOTBALL
+                            <i class="fas fa-chevron-down ml-1 text-xs"></i>
+                        </button>
+                        <div class="absolute hidden group-hover:block bg-white shadow-xl rounded-lg mt-2 py-3 w-64 z-50">
+                            <div class="px-4 py-2 text-xs text-gray-500 font-medium">FOOTBALL HUB</div>
+                            <a href="{{ route('football.index') }}" class="flex items-center px-4 py-3 hover:bg-gray-100 transition">
+                                <div class="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center mr-3">
+                                    <i class="fas fa-home text-red-600"></i>
+                                </div>
+                                <div>
+                                    <div class="font-medium text-gray-800">Football Home</div>
+                                    <div class="text-xs text-gray-500">Scores, standings & news</div>
+                                </div>
+                            </a>
+                            <a href="{{ route('football.live') }}" class="flex items-center px-4 py-3 hover:bg-gray-100 transition">
+                                <div class="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center mr-3">
+                                    <i class="fas fa-broadcast-tower text-red-600"></i>
+                                </div>
+                                <div>
+                                    <div class="font-medium text-gray-800">Live Scores</div>
+                                    <div class="text-xs text-gray-500">Real-time football action</div>
+                                </div>
+                            </a>
+                            <div class="border-t my-2"></div>
+                            <div class="px-4 py-2 text-xs text-gray-500 font-medium">MAJOR LEAGUES</div>
+                            <a href="{{ route('football.competition', 'PL') }}" class="flex items-center px-4 py-2 hover:bg-gray-100 transition">
+                                <img src="https://crests.football-data.org/PL.png" alt="Premier League" class="w-6 h-6 mr-3">
+                                <span class="font-medium text-gray-800">Premier League</span>
+                            </a>
+                            <a href="{{ route('football.competition', 'CL') }}" class="flex items-center px-4 py-2 hover:bg-gray-100 transition">
+                                <img src="https://crests.football-data.org/CL.png" alt="Champions League" class="w-6 h-6 mr-3">
+                                <span class="font-medium text-gray-800">Champions League</span>
+                            </a>
+                            <a href="{{ route('football.competition', 'PD') }}" class="flex items-center px-4 py-2 hover:bg-gray-100 transition">
+                                <img src="https://crests.football-data.org/PD.png" alt="La Liga" class="w-6 h-6 mr-3">
+                                <span class="font-medium text-gray-800">La Liga</span>
+                            </a>
+                            <a href="{{ route('football.competition', 'SA') }}" class="flex items-center px-4 py-2 hover:bg-gray-100 transition">
+                                <img src="https://crests.football-data.org/SA.png" alt="Serie A" class="w-6 h-6 mr-3">
+                                <span class="font-medium text-gray-800">Serie A</span>
+                            </a>
+                            <div class="border-t mt-2 pt-2">
+                                <a href="{{ route('football.matches') }}" class="block text-center text-blue-600 hover:text-blue-800 font-medium px-4 py-2">
+                                    View All Football
+                                </a>
+                            </div>
+                        </div>
+                    </div>
                     
                     <a href="{{ route('teams.index') }}" class="nav-link text-white hover:text-red-300">
                         <i class="fas fa-users mr-2"></i>TEAMS
@@ -330,146 +352,177 @@
                     <div class="hidden md:block relative">
                         <div class="relative">
                             <input type="text" placeholder="Search games, teams..." 
+                                   id="searchInput"
                                    class="bg-gray-800 text-white placeholder-gray-400 rounded-full py-2 px-4 pr-10 focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-gray-900 transition">
-                            <button class="absolute right-3 top-2.5 text-gray-400 hover:text-white">
+                            <button class="absolute right-3 top-2.5 text-gray-400 hover:text-white" onclick="performSearch()">
                                 <i class="fas fa-search"></i>
                             </button>
                         </div>
                     </div>
                     
-                 <!-- User Menu -->
-@auth
-<div class="relative group">
-    <button class="flex items-center space-x-2 text-white hover:text-red-300">
-        <div class="w-8 h-8 rounded-full bg-gray-700 flex items-center justify-center overflow-hidden">
-            @if(Auth::user()->avatar)
-                <img src="{{ Auth::user()->avatar_url }}" alt="{{ Auth::user()->name }}" class="w-full h-full object-cover">
-            @else
-                <span class="text-sm font-bold">{{ Auth::user()->initials }}</span>
-            @endif
-        </div>
-        <span class="hidden md:inline">{{ Auth::user()->name }}</span>
-        <i class="fas fa-chevron-down text-xs"></i>
-    </button>
-    <div class="absolute right-0 hidden group-hover:block bg-white shadow-xl rounded-lg mt-2 py-2 w-48 z-50">
-        <div class="px-4 py-3 border-b">
-            <div class="font-medium text-gray-800">{{ Auth::user()->name }}</div>
-            <div class="text-xs text-gray-500">{{ Auth::user()->email }}</div>
-            @if(Auth::user()->isAdmin())
-                <span class="inline-block mt-1 px-2 py-1 text-xs bg-red-100 text-red-800 rounded">Admin</span>
-            @endif
-        </div>
-        <a href="{{ route('dashboard') }}" class="block px-4 py-3 hover:bg-gray-100 text-gray-800">
-            <i class="fas fa-tachometer-alt mr-2"></i>Dashboard
-        </a>
-        <a href="{{ route('profile') }}" class="block px-4 py-3 hover:bg-gray-100 text-gray-800">
-            <i class="fas fa-user-circle mr-2"></i>Profile
-        </a>
-        <a href="#" class="block px-4 py-3 hover:bg-gray-100 text-gray-800">
-            <i class="fas fa-cog mr-2"></i>Settings
-        </a>
-        @if(Auth::user()->isAdmin())
-        <a href="{{ route('admin.dashboard') }}" class="block px-4 py-3 hover:bg-gray-100 text-blue-600">
-            <i class="fas fa-shield-alt mr-2"></i>Admin Panel
-        </a>
-        @endif
-        <div class="border-t mt-2 pt-2">
-            <form method="POST" action="{{ route('logout') }}">
-                @csrf
-                <button type="submit" class="block w-full text-left px-4 py-3 hover:bg-gray-100 text-red-600">
-                    <i class="fas fa-sign-out-alt mr-2"></i>Sign Out
-                </button>
-            </form>
-        </div>
-    </div>
-</div>
-@else
-<div class="flex items-center space-x-3">
-    <a href="{{ route('login') }}" class="text-white hover:text-red-300 font-medium">
-        <i class="fas fa-sign-in-alt mr-1"></i>Login
-    </a>
-    <a href="{{ route('register') }}" class="bg-red-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-red-700 transition">
-        <i class="fas fa-user-plus mr-1"></i>Register
-    </a>
-</div>
-@endauth
-            </div>
-        </div>
-
-        <!-- Mobile Menu -->
-        <div id="mobileMenu" class="lg:hidden hidden bg-black border-t border-gray-800 px-4 py-3">
-            <div class="space-y-2">
-                <a href="/" class="block text-white py-2 hover:text-red-300">
-                    <i class="fas fa-home mr-3"></i>Home
-                </a>
-                <a href="{{ route('events.live') }}" class="block text-white py-2 hover:text-red-300">
-                    <i class="fas fa-broadcast-tower mr-3"></i>Live Scores
-                </a>
-                <a href="{{ route('events.today') }}" class="block text-white py-2 hover:text-red-300">
-                    <i class="fas fa-calendar-day mr-3"></i>Today's Games
-                </a>
-
-                <!-- In the mobile menu section, add after other links -->
-<div class="pt-2 border-t border-gray-800">
-    <div class="text-gray-400 text-sm font-medium mb-2">FOOTBALL</div>
-    <a href="{{ route('football.index') }}" class="block text-white py-2 hover:text-red-300">
-        <i class="fas fa-futbol mr-3"></i>Football Home
-    </a>
-    <a href="{{ route('football.live') }}" class="block text-white py-2 hover:text-red-300">
-        <i class="fas fa-broadcast-tower mr-3"></i>Live Football
-    </a>
-    <div class="grid grid-cols-2 gap-2 mt-2">
-        <a href="{{ route('football.competition', 'PL') }}" class="bg-gray-800 rounded p-2 text-white text-sm hover:bg-gray-700">
-            Premier League
-        </a>
-        <a href="{{ route('football.competition', 'CL') }}" class="bg-gray-800 rounded p-2 text-white text-sm hover:bg-gray-700">
-            Champions League
-        </a>
-    </div>
-</div>
-                <div class="pt-2 border-t border-gray-800">
-                    <div class="text-gray-400 text-sm font-medium mb-2">LEAGUES</div>
-                    <div class="grid grid-cols-2 gap-2">
-                        @foreach(\App\Models\League::take(4)->get() as $league)
-                        <a href="{{ route('events.index', ['league' => $league->id]) }}" 
-                           class="bg-gray-800 rounded p-2 text-white text-sm hover:bg-gray-700">
-                           {{ $league->short_name ?? $league->name }}
+                    <!-- Mobile Menu Button -->
+                    <button id="mobileMenuButton" class="lg:hidden text-white hover:text-red-300">
+                        <i class="fas fa-bars text-xl"></i>
+                    </button>
+                    
+                    <!-- User Menu - FIXED SECTION -->
+                    @auth
+                    @php
+                        $user = Auth::user();
+                    @endphp
+                    <div class="relative group">
+                        <button class="flex items-center space-x-2 text-white hover:text-red-300">
+                            <div class="w-8 h-8 rounded-full bg-gray-700 flex items-center justify-center overflow-hidden">
+                                @if($user && $user->avatar)
+                                    <img src="{{ $user->avatar_url ?? 'https://ui-avatars.com/api/?name=' . urlencode($user->name ?? 'User') . '&background=random' }}" 
+                                         alt="{{ $user->name ?? 'User' }}" 
+                                         class="w-full h-full object-cover">
+                                @elseif($user)
+                                    <span class="text-sm font-bold text-white">
+                                        {{ $user->initials ?? substr($user->name ?? 'U', 0, 1) }}
+                                    </span>
+                                @else
+                                    <i class="fas fa-user text-gray-400"></i>
+                                @endif
+                            </div>
+                            <span class="hidden md:inline">{{ $user->name ?? 'User' }}</span>
+                            <i class="fas fa-chevron-down text-xs"></i>
+                        </button>
+                        <div class="absolute right-0 hidden group-hover:block bg-white shadow-xl rounded-lg mt-2 py-2 w-48 z-50">
+                            <div class="px-4 py-3 border-b">
+                                <div class="font-medium text-gray-800">{{ $user->name ?? 'User' }}</div>
+                                <div class="text-xs text-gray-500">{{ $user->email ?? '' }}</div>
+                                @if($user && method_exists($user, 'isAdmin') && $user->isAdmin())
+                                    <span class="inline-block mt-1 px-2 py-1 text-xs bg-red-100 text-red-800 rounded">Admin</span>
+                                @endif
+                            </div>
+                            <a href="{{ route('dashboard') }}" class="block px-4 py-3 hover:bg-gray-100 text-gray-800">
+                                <i class="fas fa-tachometer-alt mr-2"></i>Dashboard
+                            </a>
+                            <a href="{{ route('profile') }}" class="block px-4 py-3 hover:bg-gray-100 text-gray-800">
+                                <i class="fas fa-user-circle mr-2"></i>Profile
+                            </a>
+                            <a href="#" class="block px-4 py-3 hover:bg-gray-100 text-gray-800">
+                                <i class="fas fa-cog mr-2"></i>Settings
+                            </a>
+                            
+                            {{-- Safely handle admin link --}}
+                            @if($user && method_exists($user, 'isAdmin') && $user->isAdmin())
+                                @php
+                                    // Check if route exists
+                                    $adminRouteExists = Route::has('admin.dashboard');
+                                @endphp
+                                @if($adminRouteExists)
+                                    <a href="{{ route('admin.dashboard') }}" class="block px-4 py-3 hover:bg-gray-100 text-blue-600">
+                                        <i class="fas fa-shield-alt mr-2"></i>Admin Panel
+                                    </a>
+                                @else
+                                    {{-- Fallback to direct URL --}}
+                                    <a href="/admin/dashboard" class="block px-4 py-3 hover:bg-gray-100 text-blue-600">
+                                        <i class="fas fa-shield-alt mr-2"></i>Admin Panel
+                                    </a>
+                                @endif
+                            @endif
+                            
+                            <div class="border-t mt-2 pt-2">
+                                <form method="POST" action="{{ route('logout') }}">
+                                    @csrf
+                                    <button type="submit" class="block w-full text-left px-4 py-3 hover:bg-gray-100 text-red-600">
+                                        <i class="fas fa-sign-out-alt mr-2"></i>Sign Out
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    @else
+                    <div class="flex items-center space-x-3">
+                        <a href="{{ route('login') }}" class="text-white hover:text-red-300 font-medium">
+                            <i class="fas fa-sign-in-alt mr-1"></i>Login
                         </a>
-                        @endforeach
+                        <a href="{{ route('register') }}" class="bg-red-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-red-700 transition">
+                            <i class="fas fa-user-plus mr-1"></i>Register
+                        </a>
+                    </div>
+                    @endauth
+                </div>
+            </div>
+
+            <!-- Mobile Menu -->
+            <div id="mobileMenu" class="lg:hidden hidden bg-black border-t border-gray-800 px-4 py-3">
+                <div class="space-y-2">
+                    <a href="/" class="block text-white py-2 hover:text-red-300">
+                        <i class="fas fa-home mr-3"></i>Home
+                    </a>
+                    <a href="{{ route('events.live') }}" class="block text-white py-2 hover:text-red-300">
+                        <i class="fas fa-broadcast-tower mr-3"></i>Live Scores
+                    </a>
+                    <a href="{{ route('events.today') }}" class="block text-white py-2 hover:text-red-300">
+                        <i class="fas fa-calendar-day mr-3"></i>Today's Games
+                    </a>
+
+                    <!-- Football Section in Mobile Menu -->
+                    <div class="pt-2 border-t border-gray-800">
+                        <div class="text-gray-400 text-sm font-medium mb-2">FOOTBALL</div>
+                        <a href="{{ route('football.index') }}" class="block text-white py-2 hover:text-red-300">
+                            <i class="fas fa-futbol mr-3"></i>Football Home
+                        </a>
+                        <a href="{{ route('football.live') }}" class="block text-white py-2 hover:text-red-300">
+                            <i class="fas fa-broadcast-tower mr-3"></i>Live Football
+                        </a>
+                        <div class="grid grid-cols-2 gap-2 mt-2">
+                            <a href="{{ route('football.competition', 'PL') }}" class="bg-gray-800 rounded p-2 text-white text-sm hover:bg-gray-700">
+                                Premier League
+                            </a>
+                            <a href="{{ route('football.competition', 'CL') }}" class="bg-gray-800 rounded p-2 text-white text-sm hover:bg-gray-700">
+                                Champions League
+                            </a>
+                        </div>
+                    </div>
+                    
+                    <!-- Mobile Search -->
+                    <div class="pt-2 border-t border-gray-800">
+                        <div class="relative">
+                            <input type="text" placeholder="Search games, teams..." 
+                                   id="mobileSearchInput"
+                                   class="w-full bg-gray-800 text-white rounded-full py-2 px-4 pr-10 focus:outline-none focus:ring-2 focus:ring-red-500">
+                            <button class="absolute right-3 top-2.5 text-gray-400 hover:text-white" onclick="performMobileSearch()">
+                                <i class="fas fa-search"></i>
+                            </button>
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
     </nav>
 
-   <!-- Update the secondary navigation with football -->
-<div class="bg-gray-100 border-b border-gray-300">
-    <div class="container mx-auto px-4">
-        <div class="flex overflow-x-auto py-2 space-x-6">
-            <a href="{{ route('football.index') }}" class="whitespace-nowrap px-3 py-1 text-sm font-medium rounded-full bg-red-600 text-white">
-                <i class="fas fa-futbol mr-1"></i>Football
-            </a>
-            <a href="#" class="whitespace-nowrap px-3 py-1 text-sm text-gray-700 hover:text-red-600">
-                <i class="fas fa-basketball-ball mr-1"></i>Basketball
-            </a>
-            <a href="#" class="whitespace-nowrap px-3 py-1 text-sm text-gray-700 hover:text-red-600">
-                <i class="fas fa-football-ball mr-1"></i>Football (NFL)
-            </a>
-            <a href="#" class="whitespace-nowrap px-3 py-1 text-sm text-gray-700 hover:text-red-600">
-                <i class="fas fa-baseball-ball mr-1"></i>Baseball
-            </a>
-            <a href="{{ route('football.competition', 'PL') }}" class="whitespace-nowrap px-3 py-1 text-sm text-gray-700 hover:text-red-600">
-                Premier League
-            </a>
-            <a href="{{ route('football.competition', 'CL') }}" class="whitespace-nowrap px-3 py-1 text-sm text-gray-700 hover:text-red-600">
-                Champions League
-            </a>
-            <a href="{{ route('football.competition', 'WC') }}" class="whitespace-nowrap px-3 py-1 text-sm text-gray-700 hover:text-red-600">
-                World Cup
-            </a>
+    <!-- Secondary Navigation -->
+    <div class="bg-gray-100 border-b border-gray-300">
+        <div class="container mx-auto px-4">
+            <div class="flex overflow-x-auto py-2 space-x-6">
+                <a href="{{ route('football.index') }}" class="whitespace-nowrap px-3 py-1 text-sm font-medium rounded-full bg-red-600 text-white">
+                    <i class="fas fa-futbol mr-1"></i>Football
+                </a>
+                <a href="#" class="whitespace-nowrap px-3 py-1 text-sm text-gray-700 hover:text-red-600">
+                    <i class="fas fa-basketball-ball mr-1"></i>Basketball
+                </a>
+                <a href="#" class="whitespace-nowrap px-3 py-1 text-sm text-gray-700 hover:text-red-600">
+                    <i class="fas fa-football-ball mr-1"></i>Football (NFL)
+                </a>
+                <a href="#" class="whitespace-nowrap px-3 py-1 text-sm text-gray-700 hover:text-red-600">
+                    <i class="fas fa-baseball-ball mr-1"></i>Baseball
+                </a>
+                <a href="{{ route('football.competition', 'PL') }}" class="whitespace-nowrap px-3 py-1 text-sm text-gray-700 hover:text-red-600">
+                    Premier League
+                </a>
+                <a href="{{ route('football.competition', 'CL') }}" class="whitespace-nowrap px-3 py-1 text-sm text-gray-700 hover:text-red-600">
+                    Champions League
+                </a>
+                <a href="{{ route('football.competition', 'WC') }}" class="whitespace-nowrap px-3 py-1 text-sm text-gray-700 hover:text-red-600">
+                    World Cup
+                </a>
+            </div>
         </div>
     </div>
-</div>
 
     <!-- Main Content -->
     <main class="container mx-auto px-4 py-6">
@@ -495,7 +548,7 @@
                 <!-- Brand Column -->
                 <div>
                     <div class="flex items-center mb-6">
-                        <i class="fas fa-basketball-ball text-3xl text-red-500 mr-3"></i>
+                        <i class="fas fa-futbol text-3xl text-red-500 mr-3"></i>
                         <div>
                             <div class="text-2xl font-bold">SPORTS NET</div>
                             <div class="text-gray-400 text-sm">The Worldwide Leader in Sports</div>
@@ -534,54 +587,55 @@
                 </div>
 
                 <!-- Featured Leagues -->
-               <!-- Update the "Featured Leagues" section in footer -->
-<div>
-    <h3 class="text-lg font-bold mb-6 border-l-4 border-red-600 pl-3">FOOTBALL LEAGUES</h3>
-    <ul class="space-y-3">
-        <li>
-            <a href="{{ route('football.competition', 'PL') }}" 
-               class="flex items-center text-gray-400 hover:text-white transition group">
-                <img src="https://crests.football-data.org/PL.png" alt="Premier League" class="w-6 h-6 mr-3">
-                Premier League
-            </a>
-        </li>
-        <li>
-            <a href="{{ route('football.competition', 'CL') }}" 
-               class="flex items-center text-gray-400 hover:text-white transition group">
-                <img src="https://crests.football-data.org/CL.png" alt="Champions League" class="w-6 h-6 mr-3">
-                Champions League
-            </a>
-        </li>
-        <li>
-            <a href="{{ route('football.competition', 'PD') }}" 
-               class="flex items-center text-gray-400 hover:text-white transition group">
-                <img src="https://crests.football-data.org/PD.png" alt="La Liga" class="w-6 h-6 mr-3">
-                La Liga
-            </a>
-        </li>
-        <li>
-            <a href="{{ route('football.competition', 'SA') }}" 
-               class="flex items-center text-gray-400 hover:text-white transition group">
-                <img src="https://crests.football-data.org/SA.png" alt="Serie A" class="w-6 h-6 mr-3">
-                Serie A
-            </a>
-        </li>
-        <li>
-            <a href="{{ route('football.competition', 'WC') }}" 
-               class="flex items-center text-gray-400 hover:text-white transition group">
-                <img src="https://crests.football-data.org/WC.png" alt="World Cup" class="w-6 h-6 mr-3">
-                FIFA World Cup
-            </a>
-        </li>
-    </ul>
-</div>
+                <div>
+                    <h3 class="text-lg font-bold mb-6 border-l-4 border-red-600 pl-3">FOOTBALL LEAGUES</h3>
+                    <ul class="space-y-3">
+                        <li>
+                            <a href="{{ route('football.competition', 'PL') }}" 
+                               class="flex items-center text-gray-400 hover:text-white transition group">
+                                <img src="https://crests.football-data.org/PL.png" alt="Premier League" class="w-6 h-6 mr-3">
+                                Premier League
+                            </a>
+                        </li>
+                        <li>
+                            <a href="{{ route('football.competition', 'CL') }}" 
+                               class="flex items-center text-gray-400 hover:text-white transition group">
+                                <img src="https://crests.football-data.org/CL.png" alt="Champions League" class="w-6 h-6 mr-3">
+                                Champions League
+                            </a>
+                        </li>
+                        <li>
+                            <a href="{{ route('football.competition', 'PD') }}" 
+                               class="flex items-center text-gray-400 hover:text-white transition group">
+                                <img src="https://crests.football-data.org/PD.png" alt="La Liga" class="w-6 h-6 mr-3">
+                                La Liga
+                            </a>
+                        </li>
+                        <li>
+                            <a href="{{ route('football.competition', 'SA') }}" 
+                               class="flex items-center text-gray-400 hover:text-white transition group">
+                                <img src="https://crests.football-data.org/SA.png" alt="Serie A" class="w-6 h-6 mr-3">
+                                Serie A
+                            </a>
+                        </li>
+                        <li>
+                            <a href="{{ route('football.competition', 'WC') }}" 
+                               class="flex items-center text-gray-400 hover:text-white transition group">
+                                <img src="https://crests.football-data.org/WC.png" alt="World Cup" class="w-6 h-6 mr-3">
+                                FIFA World Cup
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+                
                 <!-- Newsletter -->
                 <div>
                     <h3 class="text-lg font-bold mb-6 border-l-4 border-red-600 pl-3">NEWSLETTER</h3>
                     <p class="text-gray-400 mb-4">Subscribe to get the latest sports news and updates.</p>
-                    <form class="space-y-3">
+                    <form class="space-y-3" id="newsletterForm">
                         <input type="email" placeholder="Your email address" 
-                               class="w-full bg-gray-800 text-white rounded px-4 py-3 focus:outline-none focus:ring-2 focus:ring-red-500">
+                               class="w-full bg-gray-800 text-white rounded px-4 py-3 focus:outline-none focus:ring-2 focus:ring-red-500"
+                               required>
                         <button type="submit" 
                                 class="w-full bg-red-600 text-white rounded px-4 py-3 font-medium hover:bg-red-700 transition">
                             Subscribe Now
@@ -623,7 +677,8 @@
             const marquee = document.querySelector('.animate-marquee');
             if (marquee) {
                 // Clone content for seamless loop
-                marquee.innerHTML += ' ' + marquee.innerHTML;
+                const originalContent = marquee.innerHTML;
+                marquee.innerHTML = originalContent + ' ' + originalContent;
             }
         }
 
@@ -638,77 +693,132 @@
             });
         });
 
+        // Search functionality
+        function performSearch() {
+            const searchInput = document.getElementById('searchInput');
+            const query = searchInput.value.trim();
+            if (query) {
+                window.location.href = `/search?q=${encodeURIComponent(query)}`;
+            }
+        }
+
+        function performMobileSearch() {
+            const searchInput = document.getElementById('mobileSearchInput');
+            const query = searchInput.value.trim();
+            if (query) {
+                window.location.href = `/search?q=${encodeURIComponent(query)}`;
+            }
+        }
+
+        // Enter key support for search
+        document.getElementById('searchInput')?.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                performSearch();
+            }
+        });
+
+        document.getElementById('mobileSearchInput')?.addEventListener('keypress', function(e) {
+            if (e.key === 'Enter') {
+                performMobileSearch();
+            }
+        });
+
+        // Newsletter form submission
+        document.getElementById('newsletterForm')?.addEventListener('submit', function(e) {
+            e.preventDefault();
+            const email = this.querySelector('input[type="email"]').value;
+            // In a real application, you would send this to your backend
+            alert(`Thank you for subscribing with email: ${email}`);
+            this.reset();
+        });
+
         // Initialize when page loads
         document.addEventListener('DOMContentLoaded', function() {
             initMarquee();
         });
     </script>
-    <script>
-// Live Football Scores Marquee
-async function loadLiveFootballScores() {
-    try {
-        const response = await fetch('/api/football/live');
-        const data = await response.json();
-        
-        if (data.success && data.matches.length > 0) {
-            const scoresContainer = document.getElementById('liveFootballScores');
-            scoresContainer.innerHTML = '';
-            
-            data.matches.forEach(match => {
-                const scoreElement = document.createElement('span');
-                scoreElement.className = 'flex items-center space-x-2';
-                scoreElement.innerHTML = `
-                    <img src="${match.homeTeam.crest || 'https://via.placeholder.com/16'}" alt="${match.homeTeam.shortName}" class="h-4 w-4">
-                    <span class="font-bold">${match.homeTeam.shortName} ${match.score.fullTime.home || '0'}</span>
-                    <span class="text-gray-400">-</span>
-                    <span class="font-bold">${match.score.fullTime.away || '0'} ${match.awayTeam.shortName}</span>
-                    <img src="${match.awayTeam.crest || 'https://via.placeholder.com/16'}" alt="${match.awayTeam.shortName}" class="h-4 w-4">
-                    <span class="text-xs text-red-400">${match.minute || ''}</span>
-                `;
-                scoresContainer.appendChild(scoreElement);
-                scoresContainer.appendChild(document.createTextNode(' • '));
-            });
-            
-            // Clone for seamless marquee
-            scoresContainer.innerHTML += scoresContainer.innerHTML;
-        } else {
-            // Show upcoming matches if no live games
-            fetch('/api/football/today')
-                .then(response => response.json())
-                .then(data => {
-                    if (data.success && data.matches.length > 0) {
-                        const upcomingContainer = document.getElementById('liveFootballScores');
-                        upcomingContainer.innerHTML = '<span>Next: ' + 
-                            data.matches.slice(0, 3).map(match => 
-                                `${match.homeTeam.shortName} vs ${match.awayTeam.shortName}`
-                            ).join(' • ') + '</span>';
-                    }
-                });
-        }
-    } catch (error) {
-        console.error('Error loading live scores:', error);
-    }
-}
-
-// Auto-refresh live scores
-function startLiveScoresRefresh() {
-    loadLiveFootballScores();
-    // Refresh every 30 seconds
-    setInterval(loadLiveFootballScores, 30000);
-}
-
-// Initialize when page loads
-document.addEventListener('DOMContentLoaded', function() {
-    // Existing initialization
-    initMarquee();
     
-    // Load live football scores
-    if (window.location.pathname.includes('/football') || 
-        window.location.pathname === '/') {
-        startLiveScoresRefresh();
-    }
-});
-</script>
+    <!-- Live Football Scores Script -->
+    <script>
+        // Live Football Scores Marquee
+        async function loadLiveFootballScores() {
+            try {
+                const response = await fetch('/api/live-scores');
+                const data = await response.json();
+                
+                const scoresContainer = document.getElementById('liveFootballScores');
+                
+                if (data.success && data.live_matches && data.live_matches.length > 0) {
+                    scoresContainer.innerHTML = '';
+                    
+                    data.live_matches.forEach(match => {
+                        const scoreElement = document.createElement('span');
+                        scoreElement.className = 'flex items-center space-x-2 mr-6';
+                        scoreElement.innerHTML = `
+                            <span class="font-bold text-white">${match.home_team?.short_name || match.home_team?.name || 'HOME'}</span>
+                            <span class="text-red-400 font-bold mx-1">${match.home_score ?? '0'}</span>
+                            <span class="text-gray-400">-</span>
+                            <span class="text-red-400 font-bold mx-1">${match.away_score ?? '0'}</span>
+                            <span class="font-bold text-white">${match.away_team?.short_name || match.away_team?.name || 'AWAY'}</span>
+                            ${match.minute ? `<span class="text-xs text-yellow-300 ml-2">${match.minute}'</span>` : ''}
+                        `;
+                        scoresContainer.appendChild(scoreElement);
+                    });
+                    
+                    // Clone for seamless marquee
+                    const originalContent = scoresContainer.innerHTML;
+                    scoresContainer.innerHTML = originalContent + ' ' + originalContent;
+                } else {
+                    // Show upcoming matches if no live games
+                    fetch('/api/matches/today')
+                        .then(response => response.json())
+                        .then(data => {
+                            if (data.success && data.matches_by_date) {
+                                scoresContainer.innerHTML = '';
+                                Object.values(data.matches_by_date).forEach(dateMatches => {
+                                    dateMatches.matches.slice(0, 2).forEach(match => {
+                                        const upcomingElement = document.createElement('span');
+                                        upcomingElement.className = 'flex items-center space-x-2 mr-6';
+                                        upcomingElement.innerHTML = `
+                                            <span class="text-gray-300">${match.home_team || 'Home'} vs ${match.away_team || 'Away'}</span>
+                                            <span class="text-xs text-gray-400">${match.start_time || ''}</span>
+                                        `;
+                                        scoresContainer.appendChild(upcomingElement);
+                                    });
+                                });
+                                
+                                // Clone for seamless marquee
+                                const originalContent = scoresContainer.innerHTML;
+                                scoresContainer.innerHTML = originalContent + ' ' + originalContent;
+                            }
+                        })
+                        .catch(error => {
+                            scoresContainer.innerHTML = '<span class="text-yellow-300">Live scores unavailable</span>';
+                        });
+                }
+            } catch (error) {
+                console.error('Error loading live scores:', error);
+                const scoresContainer = document.getElementById('liveFootballScores');
+                scoresContainer.innerHTML = '<span class="text-yellow-300">Live scores loading...</span>';
+            }
+        }
+
+        // Auto-refresh live scores
+        function startLiveScoresRefresh() {
+            loadLiveFootballScores();
+            // Refresh every 30 seconds
+            setInterval(loadLiveFootballScores, 30000);
+        }
+
+        // Initialize when page loads
+        document.addEventListener('DOMContentLoaded', function() {
+            // Existing initialization
+            initMarquee();
+            
+            // Load live football scores on all pages
+            startLiveScoresRefresh();
+        });
+    </script>
     
     @yield('scripts')
 </body>

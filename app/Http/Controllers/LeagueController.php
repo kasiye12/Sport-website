@@ -3,83 +3,74 @@
 namespace App\Http\Controllers;
 
 use App\Models\League;
+use App\Models\SportsEvent;
 use App\Models\Team;
-use App\Models\Event;
 use Illuminate\Http\Request;
+use Carbon\Carbon;
 
 class LeagueController extends Controller
 {
     public function index()
     {
+        // Get all active leagues with pagination
         $leagues = League::where('is_active', true)
             ->orderBy('sport_type')
             ->orderBy('name')
-            ->get()
-            ->groupBy('sport_type');
+            ->paginate(12);
         
-        return view('leagues.index', compact('leagues'));
+        // Get total count for stats (not using paginator's total)
+        $totalLeagues = League::where('is_active', true)->count();
+        $totalFootballLeagues = League::where('is_active', true)
+            ->where('sport_type', 'soccer')
+            ->count();
+        $totalLiveMatches = SportsEvent::where('status', 'live')->count();
+        $totalTeams = Team::count();
+        
+        return view('leagues.index', compact(
+            'leagues', 
+            'totalLeagues',
+            'totalFootballLeagues',
+            'totalLiveMatches',
+            'totalTeams'
+        ));
     }
     
-    public function show($id)
+     public function show($id)
     {
-        $league = League::findOrFail($id);
+        // Change 'events' to 'sportsEvents' here
+        $league = League::with(['teams', 'sportsEvents' => function($query) {
+            $query->where('event_date', '>=', Carbon::now()->subDays(7))
+                  ->orderBy('event_date');
+        }])->findOrFail($id);
         
-        // Get teams in this league
-        $teams = Team::where('league_id', $id)
-            ->orderBy('name')
-            ->get();
-        
-        // Get upcoming matches
-        $upcomingEvents = Event::with(['homeTeam', 'awayTeam'])
-            ->where('league_id', $id)
+        // Change events() to sportsEvents() here
+        $upcomingEvents = $league->sportsEvents()
             ->where('status', 'scheduled')
-            ->where('event_date', '>', now())
-            ->orderBy('event_date', 'asc')
-            ->limit(10)
+            ->where('event_date', '>=', Carbon::now())
+            ->with(['homeTeam', 'awayTeam'])
+            ->orderBy('event_date')
+            ->take(5)
             ->get();
-        
-        // Get recent matches
-        $recentEvents = Event::with(['homeTeam', 'awayTeam'])
-            ->where('league_id', $id)
-            ->where('status', 'completed')
+            
+        // Change events() to sportsEvents() here
+        $recentEvents = $league->sportsEvents()
+            ->where('status', 'finished')
+            ->with(['homeTeam', 'awayTeam'])
             ->orderBy('event_date', 'desc')
-            ->limit(10)
+            ->take(5)
             ->get();
         
-        return view('leagues.show', compact('league', 'teams', 'upcomingEvents', 'recentEvents'));
-    }
-    
-    public function showBySlug($slug)
-    {
-        $league = League::where('slug', $slug)
-            ->firstOrFail();
-        
-        return $this->show($league->id);
+        return view('leagues.show', compact('league', 'upcomingEvents', 'recentEvents'));
     }
     
     public function standings($id)
     {
         $league = League::findOrFail($id);
-        $teams = Team::where('league_id', $id)->get();
         
-        $standings = [];
-        foreach ($teams as $team) {
-            $stats = app(TeamController::class)->calculateTeamStats($team);
-            $standings[] = [
-                'team' => $team,
-                'stats' => $stats
-            ];
-        }
-        
-        // Sort by points, then goal difference, then goals for
-        usort($standings, function($a, $b) {
-            if ($b['stats']['points'] !== $a['stats']['points']) {
-                return $b['stats']['points'] - $a['stats']['points'];
-            }
-            if ($b['stats']['goal_difference'] !== $a['stats']['goal_difference']) {
-                return $b['stats']['goal_difference'] - $a['stats']['goal_difference'];
-            }
-            return $b['stats']['goals_for'] - $a['stats']['goals_for'];
+        // Get standings from cache or API
+        $standings = cache()->remember("standings_{$league->external_id}", 3600, function() use ($league) {
+            // You would fetch from API here
+            return null;
         });
         
         return view('leagues.standings', compact('league', 'standings'));
@@ -89,11 +80,23 @@ class LeagueController extends Controller
     {
         $league = League::findOrFail($id);
         
-        $events = Event::with(['homeTeam', 'awayTeam'])
-            ->where('league_id', $id)
-            ->orderBy('event_date', 'asc')
-            ->paginate(30);
+        $events = SportsEvent::where('league_id', $league->id)
+            ->where('event_date', '>=', Carbon::now()->subDays(1))
+            ->with(['homeTeam', 'awayTeam'])
+            ->orderBy('event_date')
+            ->paginate(20);
         
         return view('leagues.schedule', compact('league', 'events'));
+    }
+    
+    public function teams($id)
+    {
+        $league = League::findOrFail($id);
+        
+        $teams = Team::where('league_id', $league->id)
+            ->orderBy('name')
+            ->paginate(20);
+        
+        return view('leagues.teams', compact('league', 'teams'));
     }
 }

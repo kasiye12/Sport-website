@@ -4,7 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Team;
 use App\Models\League;
-use App\Models\Event;
+use App\Models\SportsEvent; // CHANGED FROM Event to SportsEvent
 use Illuminate\Http\Request;
 
 class TeamController extends Controller
@@ -14,12 +14,10 @@ class TeamController extends Controller
         $query = Team::with(['league'])
             ->orderBy('name', 'asc');
         
-        // Filter by league
         if ($request->has('league')) {
             $query->where('league_id', $request->league);
         }
         
-        // Filter by sport type
         if ($request->has('sport_type')) {
             $query->whereHas('league', function($q) use ($request) {
                 $q->where('sport_type', $request->sport_type);
@@ -37,8 +35,9 @@ class TeamController extends Controller
         $team = Team::with(['league'])
             ->findOrFail($id);
         
-        // Get recent matches
-        $recentMatches = Event::where(function($query) use ($id) {
+        // Get recent matches - CHANGED TO SportsEvent
+        $recentMatches = SportsEvent::with(['homeTeam', 'awayTeam'])
+            ->where(function($query) use ($id) {
                 $query->where('home_team_id', $id)
                       ->orWhere('away_team_id', $id);
             })
@@ -47,12 +46,14 @@ class TeamController extends Controller
             ->limit(10)
             ->get();
         
-        // Get upcoming matches
-        $upcomingMatches = Event::where(function($query) use ($id) {
+        // Get upcoming matches - CHANGED TO SportsEvent
+        $upcomingMatches = SportsEvent::with(['homeTeam', 'awayTeam'])
+            ->where(function($query) use ($id) {
                 $query->where('home_team_id', $id)
                       ->orWhere('away_team_id', $id);
             })
             ->where('status', 'scheduled')
+            ->where('event_date', '>=', now())
             ->orderBy('event_date', 'asc')
             ->limit(5)
             ->get();
@@ -76,7 +77,8 @@ class TeamController extends Controller
     {
         $team = Team::findOrFail($id);
         
-        $schedule = Event::where(function($query) use ($id) {
+        $schedule = SportsEvent::with(['homeTeam', 'awayTeam', 'league']) // CHANGED TO SportsEvent
+            ->where(function($query) use ($id) {
                 $query->where('home_team_id', $id)
                       ->orWhere('away_team_id', $id);
             })
@@ -90,7 +92,6 @@ class TeamController extends Controller
     {
         $team = Team::findOrFail($id);
         
-        // This would typically come from a Player model
         $roster = [
             'coach' => 'Sample Coach ' . rand(1, 10),
             'players' => $this->generateSamplePlayers()
@@ -101,7 +102,7 @@ class TeamController extends Controller
     
     private function calculateTeamStats($team)
     {
-        $matches = Event::where(function($query) use ($team) {
+        $matches = SportsEvent::where(function($query) use ($team) { // CHANGED TO SportsEvent
                 $query->where('home_team_id', $team->id)
                       ->orWhere('away_team_id', $team->id);
             })
@@ -116,23 +117,23 @@ class TeamController extends Controller
         
         foreach ($matches as $match) {
             if ($match->home_team_id == $team->id) {
-                $goalsFor += $match->home_team_score;
-                $goalsAgainst += $match->away_team_score;
+                $goalsFor += $match->home_team_score ?? 0;
+                $goalsAgainst += $match->away_team_score ?? 0;
                 
-                if ($match->home_team_score > $match->away_team_score) {
+                if (($match->home_team_score ?? 0) > ($match->away_team_score ?? 0)) {
                     $wins++;
-                } elseif ($match->home_team_score < $match->away_team_score) {
+                } elseif (($match->home_team_score ?? 0) < ($match->away_team_score ?? 0)) {
                     $losses++;
                 } else {
                     $draws++;
                 }
             } else {
-                $goalsFor += $match->away_team_score;
-                $goalsAgainst += $match->home_team_score;
+                $goalsFor += $match->away_team_score ?? 0;
+                $goalsAgainst += $match->home_team_score ?? 0;
                 
-                if ($match->away_team_score > $match->home_team_score) {
+                if (($match->away_team_score ?? 0) > ($match->home_team_score ?? 0)) {
                     $wins++;
-                } elseif ($match->away_team_score < $match->home_team_score) {
+                } elseif (($match->away_team_score ?? 0) < ($match->home_team_score ?? 0)) {
                     $losses++;
                 } else {
                     $draws++;

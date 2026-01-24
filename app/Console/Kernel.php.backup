@@ -1,0 +1,199 @@
+<?php
+
+namespace App\Console;
+
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Foundation\Console\Kernel as ConsoleKernel;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+
+class Kernel extends ConsoleKernel
+{
+    /**
+     * Define the application's command schedule.
+     */
+    protected function schedule(Schedule $schedule)
+    {
+        // ============================================
+        // EVENT STATUS MANAGEMENT
+        // ============================================
+        
+        // Auto-update event statuses every minute
+        $schedule->command('events:update-statuses')
+            ->everyMinute()
+            ->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/event-status-updates.log'));
+        
+        // ============================================
+        // ACCESSIBLE UEFA COMPETITIONS SYNC
+        // ============================================
+        
+        // UEFA Champions League sync (daily at 8 AM) - ACCESSIBLE
+        $schedule->command('sports:sync --sport=soccer --leagues=CL --timeout=30')
+            ->dailyAt('08:00')
+            ->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/uefa-champions-league-sync.log'))
+            ->description('Sync UEFA Champions League (accessible)');
+        
+        // All accessible UEFA competitions sync (Monday at 2 AM) - ONLY accessible ones
+        $schedule->command('sports:sync --sport=soccer --leagues=CL,EC --timeout=60')
+            ->weeklyOn(1, '02:00')
+            ->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/uefa-sync.log'))
+            ->runInBackground()
+            ->description('Sync accessible UEFA competitions (CL, EC)');
+            
+        // UEFA competitions standings sync (daily at 6 AM) - ONLY accessible ones
+        $schedule->command('sports:sync --sport=soccer --leagues=CL,EC --full --timeout=45')
+            ->dailyAt('06:00')
+            ->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/uefa-standings-sync.log'))
+            ->description('Sync standings for accessible UEFA competitions');
+        
+        // ============================================
+        // LIVE MATCHES SYNC
+        // ============================================
+        
+        // Live sync every 30 seconds (with rate limiting)
+        $schedule->command('sports:sync --sport=soccer --live --timeout=15 --retry=2')
+            ->everyThirtySeconds()
+            ->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/live-sync.log'))
+            ->skip(function() {
+                // Don't run if we're rate limited
+                $waitUntil = Cache::get('api_rate_limit_wait_until', 0);
+                return time() < $waitUntil;
+            })
+            ->runInBackground()
+            ->description('Live matches sync every 30 seconds');
+        
+        // ============================================
+        // DAILY & REGULAR SYNC - ACCESSIBLE COMPETITIONS
+        // ============================================
+        
+        // Today's matches sync every 10 minutes (all accessible competitions)
+        $schedule->command('sports:sync --sport=soccer --today --timeout=20 --retry=1')
+            ->everyTenMinutes()
+            ->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/today-sync.log'))
+            ->skip(function() {
+                // Only run during match hours (8 AM - 11 PM UTC)
+                $hour = (int) now('UTC')->format('H');
+                return $hour < 8 || $hour > 23;
+            })
+            ->description('Today\'s matches from accessible competitions');
+        
+        // Full sync every 6 hours (all accessible competitions)
+        $schedule->command('sports:sync --sport=soccer --full --timeout=30')
+            ->everySixHours()
+            ->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/full-sync.log'))
+            ->runInBackground()
+            ->description('Full sync of all accessible competitions');
+            
+        // Major accessible leagues sync (daily at 4 AM)
+        $schedule->command('sports:sync --sport=soccer --leagues=PL,BL1,SA,FL1,PD --timeout=60')
+            ->dailyAt('04:00')
+            ->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/major-leagues-sync.log'))
+            ->description('Sync major accessible leagues (PL, BL1, SA, FL1, PD)');
+        
+        // All accessible competitions sync (Sunday at 3 AM)
+        $schedule->command('sync:accessible --timeout=120')
+            ->weeklyOn(0, '03:00')
+            ->withoutOverlapping()
+            ->appendOutputTo(storage_path('logs/all-accessible-sync.log'))
+            ->runInBackground()
+            ->description('Sync all competitions accessible in your plan');
+        
+        // ============================================
+        // MAINTENANCE & MONITORING
+        // ============================================
+        
+        // Clean old logs weekly
+        $schedule->command('log:clear --days=7')
+            ->weekly()
+            ->sundays()
+            ->at('03:30')
+            ->description('Clean old log files');
+            
+        // Clear old cache entries daily
+        $schedule->command('cache:prune-stale-tags')
+            ->daily()
+            ->at('05:30')
+            ->description('Prune stale cache tags');
+            
+        // Database backup daily
+        $schedule->command('backup:run --only-db')
+            ->daily()
+            ->at('01:00')
+            ->description('Daily database backup');
+        
+        // API health monitoring every 5 minutes
+        $schedule->call(function() {
+            $errorCount = Cache::get('api_error_count', 0);
+            if ($errorCount >= 3) {
+                Log::warning("High API error count: {$errorCount}");
+                
+                // Auto-reset after 10 errors
+                if ($errorCount >= 10) {
+                    Cache::forget('api_error_count');
+                    Cache::forget('api_rate_limit_wait_until');
+                    Log::warning('API error count auto-reset due to high errors');
+                }
+            }
+            
+            // Check if syncs are running
+            $lastLiveSync = Cache::get('live_matches_last_check', 0);
+            if ($lastLiveSync && now()->diffInMinutes($lastLiveSync) > 5) {
+                Log::warning('Live sync seems to be stuck - last check was ' . now()->diffInMinutes($lastLiveSync) . ' minutes ago');
+            }
+            
+            // Check last successful sync
+            $lastSuccessfulSync = Cache::get('last_successful_sync', 0);
+            if ($lastSuccessfulSync && now()->diffInHours($lastSuccessfulSync) > 12) {
+                Log::warning('No successful sync in the last 12 hours');
+            }
+        })->everyFiveMinutes()->description('API health monitoring');
+        
+        // Send daily sync report at midnight
+        $schedule->call(function() {
+            $syncStats = [
+                'live_sync_count' => Cache::get('live_sync_count', 0),
+                'today_sync_count' => Cache::get('today_sync_count', 0),
+                'full_sync_count' => Cache::get('full_sync_count', 0),
+                'api_error_count' => Cache::get('api_error_count', 0),
+                'last_successful_sync' => Cache::get('last_successful_sync', 'Never'),
+                'rate_limit_hits' => Cache::get('rate_limit_hits', 0),
+            ];
+            
+            Log::info('📊 Daily sync report', $syncStats);
+            
+            // Log accessible competitions status
+            $accessibleCompetitions = ['PL', 'CL', 'BL1', 'SA', 'FL1', 'PD', 'EC', 'WC', 'BSA', 'DED', 'PPL', 'ELC'];
+            $inaccessibleCompetitions = ['EL', 'CLI'];
+            
+            Log::info('🔑 Access status', [
+                'accessible' => $accessibleCompetitions,
+                'inaccessible' => $inaccessibleCompetitions,
+                'total_accessible' => count($accessibleCompetitions),
+            ]);
+            
+            // Reset daily counters
+            Cache::put('live_sync_count', 0, 86400);
+            Cache::put('today_sync_count', 0, 86400);
+            Cache::put('full_sync_count', 0, 86400);
+            Cache::put('rate_limit_hits', 0, 86400);
+            
+        })->dailyAt('23:55')->description('Daily sync statistics report');
+    }
+
+    /**
+     * Register the commands for the application.
+     */
+    protected function commands()
+    {
+        $this->load(__DIR__.'/Commands');
+        require base_path('routes/console.php');
+    }
+}

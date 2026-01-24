@@ -78,50 +78,79 @@ class SportsEventController extends Controller
         }
     }
 
-    /**
-     * Live events page
-     */
-    public function live()
-    {
-        try {
-            $liveEvents = SportsEvent::with(['homeTeam', 'awayTeam', 'league'])
-                ->whereHas('league', function($q) {
-                    $q->where('sport_type', 'soccer');
-                })
-                ->where('status', 'live')
-                ->orderBy('event_date')
-                ->get();
+   /**
+ * Live events page
+ */
+public function live()
+{
+    try {
+        $now = now();
+        $twoHoursAgo = now()->subHours(2);
+        
+        $liveEvents = SportsEvent::with(['homeTeam', 'awayTeam', 'league'])
+            ->whereHas('league', function($q) {
+                $q->where('sport_type', 'soccer');
+            })
+            ->where('status', 'live')
+            // Add these filters to show only events that:
+            // 1. Started within the last 2 hours (typical match duration + extra time)
+            // 2. Haven't ended more than 2 hours ago
+            ->where('event_date', '>=', $twoHoursAgo)
+            ->where('event_date', '<=', $now->addHours(3)) // Allow for matches that might run long
+            ->orderBy('event_date')
+            ->get();
 
-            $formattedLiveEvents = $liveEvents->map(function ($event) {
-                $formatted = $this->formatEventForDisplay($event);
-                // Add live-specific data
-                $statistics = json_decode($event->statistics ?? '{}', true);
-                $formatted['match_minute'] = $event->match_minute ?? 
-                    ($statistics['match_status'] == 'LIVE' ? 'LIVE' : null);
-                return $formatted;
-            });
-
-            return view('events.live', [
-                'liveEvents' => $liveEvents,
-                'formattedLiveEvents' => $formattedLiveEvents,
-                'timestamp' => now()->format('H:i:s')
-            ]);
-
-        } catch (\Exception $e) {
-            \Log::error('SportsEventController live error: ' . $e->getMessage());
+        $formattedLiveEvents = $liveEvents->map(function ($event) {
+            $formatted = $this->formatEventForDisplay($event);
             
-            return view('events.live', [
-                'liveEvents' => collect(),
-                'formattedLiveEvents' => collect(),
-                'timestamp' => now()->format('H:i:s'),
-                'error' => 'Unable to load live events.'
-            ]);
-        }
-    }
+            // Calculate actual match minute for live events
+            if ($event->status === 'live') {
+                $startTime = Carbon::parse($event->event_date);
+                $now = Carbon::now();
+                
+                // Calculate minutes elapsed since match start
+                $minutesElapsed = $startTime->diffInMinutes($now);
+                
+                // Football matches are max 90+ minutes (90 + injury time)
+                // If more than 105 minutes have passed, match should be finished
+                if ($minutesElapsed > 105) {
+                    // Auto-mark as finished if way past match time
+                    $event->update(['status' => 'finished']);
+                    $formatted['status'] = 'finished';
+                    $formatted['is_live'] = false;
+                    $formatted['is_finished'] = true;
+                } else {
+                    $formatted['match_minute'] = min($minutesElapsed, 90) . "'";
+                    
+                    // Add injury time indication if past 45 or 90 minutes
+                    if ($minutesElapsed > 45 && $minutesElapsed <= 50) {
+                        $formatted['match_minute'] = '45+' . ($minutesElapsed - 45) . "'";
+                    } elseif ($minutesElapsed > 90) {
+                        $formatted['match_minute'] = '90+' . ($minutesElapsed - 90) . "'";
+                    }
+                }
+            }
+            
+            return $formatted;
+        });
 
-    /**
-     * Today's events
-     */
+        return view('events.live', [
+            'liveEvents' => $liveEvents,
+            'formattedLiveEvents' => $formattedLiveEvents,
+            'timestamp' => $now->format('H:i:s')
+        ]);
+
+    } catch (\Exception $e) {
+        \Log::error('SportsEventController live error: ' . $e->getMessage());
+        
+        return view('events.live', [
+            'liveEvents' => collect(),
+            'formattedLiveEvents' => collect(),
+            'timestamp' => now()->format('H:i:s'),
+            'error' => 'Unable to load live events.'
+        ]);
+    }
+}
     public function today()
     {
         try {

@@ -1,6 +1,7 @@
 <?php
 
 return [
+    App\Providers\HelperServiceProvider::class,
 
     /*
     |--------------------------------------------------------------------------

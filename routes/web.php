@@ -6,6 +6,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\SportsEventController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\LeagueController;
+use App\Http\Controllers\EventController; // ADD THIS LINE
 use App\Http\Controllers\PlayerController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\CommentController;
@@ -15,6 +16,8 @@ use App\Http\Controllers\SearchController;
 use App\Http\Controllers\Api\SportsEventController as ApiSportsEventController;
 use App\Http\Controllers\Api\FootballDataController;
 use App\Http\Controllers\FootballController;
+use App\Http\Controllers\Api\LiveScoreController;
+use App\Http\Controllers\LiveScoreController as WebLiveScoreController;
 
 // Authentication routes
 require __DIR__.'/auth.php';
@@ -41,6 +44,42 @@ Route::prefix('football')->group(function () {
     Route::get('/live-scores', [FootballController::class, 'liveScores'])->name('football.live-scores');
 });
 
+// Live Scores Routes
+Route::prefix('live-scores')->group(function () {
+    Route::get('/', function() {
+        return view('live-scores');
+    })->name('live-scores');
+    
+    Route::get('/stream', function() {
+        return response()->stream(function() {
+            while (true) {
+                $liveMatches = Cache::get('football_live_matches', []);
+                echo "data: " . json_encode([
+                    'live_matches' => $liveMatches,
+                    'timestamp' => now()->toISOString(),
+                    'update_count' => count($liveMatches)
+                ]) . "\n\n";
+                
+                ob_flush();
+                flush();
+                
+                // Wait 10 seconds before next update
+                sleep(10);
+                
+                // Break if connection closed
+                if (connection_aborted()) {
+                    break;
+                }
+            }
+        }, 200, [
+            'Content-Type' => 'text/event-stream',
+            'Cache-Control' => 'no-cache',
+            'X-Accel-Buffering' => 'no',
+            'Connection' => 'keep-alive',
+        ]);
+    })->name('live-scores.stream');
+});
+
 // Events Routes
 Route::prefix('events')->group(function () {
     Route::get('/', [SportsEventController::class, 'index'])->name('events.index');
@@ -51,7 +90,8 @@ Route::prefix('events')->group(function () {
     Route::get('/calendar', [SportsEventController::class, 'calendar'])->name('events.calendar');
     Route::get('/{id}/statistics', [SportsEventController::class, 'statistics'])->name('events.statistics');
     Route::get('/{id}/highlights', [SportsEventController::class, 'highlights'])->name('events.highlights');
-    Route::get('/{id}', [SportsEventController::class, 'show'])->name('events.show');
+    // IMPORTANT: This route should be LAST to avoid conflicts with other routes
+    Route::get('/{id}', [EventController::class, 'show'])->name('events.show');
 });
 
 // Teams Routes
@@ -80,6 +120,11 @@ Route::prefix('players')->group(function () {
     Route::get('/top-scorers', [PlayerController::class, 'topScorers'])->name('players.top-scorers');
     Route::get('/top-assists', [PlayerController::class, 'topAssists'])->name('players.top-assists');
 });
+
+// Today's matches route
+Route::get('/today', [WebLiveScoreController::class, 'todayMatches'])->name('today.matches');
+Route::get('/league/{league}', [WebLiveScoreController::class, 'leagueMatches'])->name('league.matches');
+Route::get('/match/{id}', [WebLiveScoreController::class, 'matchDetails'])->name('match.details');
 
 // Search Route
 Route::get('/search', [SearchController::class, 'search'])->name('search');
@@ -151,12 +196,37 @@ Route::middleware(['auth'])->group(function () {
 // ================ API ROUTES ================
 Route::prefix('api')->group(function () {
     // Public API
-    Route::get('/live-scores', [ApiSportsEventController::class, 'liveScores'])->name('api.live-scores');
+    Route::get('/live-scores', [LiveScoreController::class, 'getLiveScores'])->name('api.live-scores');
+    Route::get('/football/live', [LiveScoreController::class, 'getFootballLive'])->name('api.football.live');
+    Route::post('/refresh-live-scores', [LiveScoreController::class, 'refreshLiveScores'])->name('api.refresh-live-scores');
+    
+    // Today's matches
+    Route::get('/matches/today', [LiveScoreController::class, 'getTodayMatches'])->name('api.matches.today');
+    
+    // League matches
+    Route::get('/league/{leagueCode}/matches', [LiveScoreController::class, 'getLeagueMatches'])->name('api.league.matches');
+    
+    // Sync status
+    Route::get('/sync/status', function() {
+        return response()->json([
+            'success' => true,
+            'last_sync' => Cache::get('live_matches_last_update', 'Never'),
+            'last_check' => Cache::get('live_matches_last_check', 'Never'),
+            'has_live_matches' => Cache::get('football_live_matches') ? true : false,
+            'cache_status' => [
+                'live_matches' => Cache::has('football_live_matches') ? 'Cached' : 'Not cached',
+                'last_update' => Cache::has('live_matches_last_update') ? 'Cached' : 'Not cached',
+            ],
+            'timestamp' => now()->toDateTimeString()
+        ]);
+    })->name('api.sync.status');
+    
+    // Existing API routes (keep them)
     Route::get('/today-events', [ApiSportsEventController::class, 'todayEvents'])->name('api.today-events');
     Route::get('/upcoming-events', [ApiSportsEventController::class, 'upcomingEvents'])->name('api.upcoming-events');
     Route::get('/event/{id}', [ApiSportsEventController::class, 'getEvent'])->name('api.event.get');
     
-    // Football API
+    // Football API (existing)
     Route::prefix('football')->group(function () {
         Route::get('/competitions', [FootballDataController::class, 'getCompetitions']);
         Route::get('/matches', [FootballDataController::class, 'getMatches']);
@@ -169,10 +239,10 @@ Route::prefix('api')->group(function () {
 // ================ ADMIN ROUTES ================
 Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(function () {
     // Dashboard
-    Route::get('/dashboard', [AdminController::class, 'dashboard'])->name('dashboard');
+    Route::get('/dashboard', [AdminController::class, 'dashboard'])->name('admin.dashboard');
     
     // Events Management
-    Route::prefix('events')->name('events.')->group(function () {
+    Route::prefix('events')->name('admin.events.')->group(function () {
         Route::get('/', [AdminController::class, 'manageEvents'])->name('index');
         Route::get('/create', [AdminController::class, 'createEvent'])->name('create');
         Route::post('/', [AdminController::class, 'storeEvent'])->name('store');
@@ -182,7 +252,7 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     });
     
     // Comments Moderation
-    Route::prefix('comments')->name('comments.')->group(function () {
+    Route::prefix('comments')->name('admin.comments.')->group(function () {
         Route::get('/', [AdminController::class, 'moderateComments'])->name('index');
         Route::post('/{id}/approve', [AdminController::class, 'approveComment'])->name('approve');
         Route::post('/{id}/reject', [AdminController::class, 'rejectComment'])->name('reject');
@@ -202,5 +272,15 @@ if (app()->environment('local')) {
         \Illuminate\Support\Facades\Artisan::call('config:clear');
         \Illuminate\Support\Facades\Artisan::call('view:clear');
         return 'Cache cleared';
+    });
+    
+    Route::get('/test-live-scores', function() {
+        $controller = new \App\Http\Controllers\Api\LiveScoreController();
+        return $controller->getLiveScores(new \Illuminate\Http\Request());
+    });
+    
+    Route::get('/test-sync', function() {
+        \Illuminate\Support\Facades\Artisan::call('sports:sync --sport=soccer --live --debug');
+        return 'Sync command executed';
     });
 }

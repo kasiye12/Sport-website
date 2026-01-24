@@ -42,6 +42,12 @@ class User extends Authenticatable
         return $this->hasOne(UserProfile::class);
     }
 
+    // ADD THIS METHOD:
+    public function comments()
+    {
+        return $this->hasMany(Comment::class);
+    }
+
     public function isAdmin()
     {
         return $this->role === 'admin';
