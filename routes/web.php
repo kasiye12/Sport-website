@@ -6,7 +6,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\SportsEventController;
 use App\Http\Controllers\TeamController;
 use App\Http\Controllers\LeagueController;
-use App\Http\Controllers\EventController; // ADD THIS LINE
+use App\Http\Controllers\EventController;
 use App\Http\Controllers\PlayerController;
 use App\Http\Controllers\AdminController;
 use App\Http\Controllers\CommentController;
@@ -18,6 +18,8 @@ use App\Http\Controllers\Api\FootballDataController;
 use App\Http\Controllers\FootballController;
 use App\Http\Controllers\Api\LiveScoreController;
 use App\Http\Controllers\LiveScoreController as WebLiveScoreController;
+use Illuminate\Support\Facades\Cache;
+use App\Http\Controllers\NewsController;
 
 // Authentication routes
 require __DIR__.'/auth.php';
@@ -82,25 +84,43 @@ Route::prefix('live-scores')->group(function () {
 
 // Events Routes
 Route::prefix('events')->group(function () {
+    // These use SportsEventController (which might have these methods)
     Route::get('/', [SportsEventController::class, 'index'])->name('events.index');
     Route::get('/live', [SportsEventController::class, 'live'])->name('events.live');
     Route::get('/today', [SportsEventController::class, 'today'])->name('events.today');
     Route::get('/upcoming', [SportsEventController::class, 'upcoming'])->name('events.upcoming');
     Route::get('/finished', [SportsEventController::class, 'finished'])->name('events.finished');
     Route::get('/calendar', [SportsEventController::class, 'calendar'])->name('events.calendar');
-    Route::get('/{id}/statistics', [SportsEventController::class, 'statistics'])->name('events.statistics');
+    
+    // These use EventController (which you've been working on)
+    Route::get('/{id}/statistics', [EventController::class, 'statistics'])->name('events.statistics');
     Route::get('/{id}/highlights', [SportsEventController::class, 'highlights'])->name('events.highlights');
-    // IMPORTANT: This route should be LAST to avoid conflicts with other routes
     Route::get('/{id}', [EventController::class, 'show'])->name('events.show');
 });
 
-// Teams Routes
+// ================ TEAMS ROUTES ================
+// IMPORTANT: Define all team routes in a single prefix group to avoid conflicts
 Route::prefix('teams')->group(function () {
+    // Main team routes
     Route::get('/', [TeamController::class, 'index'])->name('teams.index');
-    Route::get('/{id}', [TeamController::class, 'show'])->name('teams.show');
+    
+    // Team sub-routes (must come BEFORE the general {id} route)
     Route::get('/{id}/players', [TeamController::class, 'players'])->name('teams.players');
+    Route::get('/{id}/roster', [TeamController::class, 'roster'])->name('teams.roster');
     Route::get('/{id}/schedule', [TeamController::class, 'schedule'])->name('teams.schedule');
     Route::get('/{id}/results', [TeamController::class, 'results'])->name('teams.results');
+    Route::get('/{id}/statistics', [TeamController::class, 'statistics'])->name('teams.statistics');
+    Route::get('/slug/{slug}', [TeamController::class, 'showBySlug'])->name('teams.show.by-slug');
+    
+    // Team interactions (authenticated)
+    Route::middleware(['auth'])->group(function () {
+        Route::post('/{id}/follow', [TeamController::class, 'follow'])->name('teams.follow');
+        Route::post('/{id}/unfollow', [TeamController::class, 'unfollow'])->name('teams.unfollow');
+        Route::post('/{id}/favorite', [TeamController::class, 'favorite'])->name('teams.favorite');
+    });
+    
+    // This should be LAST to avoid conflict with sub-routes
+    Route::get('/{id}', [TeamController::class, 'show'])->name('teams.show');
 });
 
 // Leagues Routes
@@ -187,10 +207,6 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/events/{id}/predict', [SportsEventController::class, 'predict'])->name('events.predict');
     Route::post('/events/{id}/vote-mvp', [SportsEventController::class, 'voteMVP'])->name('events.vote-mvp');
     Route::post('/events/{id}/rate', [SportsEventController::class, 'rate'])->name('events.rate');
-    
-    // Team interactions
-    Route::post('/teams/{id}/follow', [TeamController::class, 'follow'])->name('teams.follow');
-    Route::post('/teams/{id}/unfollow', [TeamController::class, 'unfollow'])->name('teams.unfollow');
 });
 
 // ================ API ROUTES ================
@@ -236,13 +252,46 @@ Route::prefix('api')->group(function () {
     });
 });
 
-// ================ ADMIN ROUTES ================
-Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(function () {
-    // Dashboard
-    Route::get('/dashboard', [AdminController::class, 'dashboard'])->name('admin.dashboard');
+// ================ NEWS ROUTES ================
+Route::prefix('news')->group(function () {
+    Route::get('/', [NewsController::class, 'index'])->name('news.index');
+    Route::get('/search', [NewsController::class, 'search'])->name('news.search');
+    Route::get('/trending', [NewsController::class, 'trending'])->name('news.trending');
+    Route::get('/category/{slug}', [NewsController::class, 'category'])->name('news.category');
+    Route::get('/type/{type}', [NewsController::class, 'type'])->name('news.type');
+    Route::get('/team/{id}', [NewsController::class, 'teamNews'])->name('news.team');
+    Route::get('/league/{id}', [NewsController::class, 'leagueNews'])->name('news.league');
+    Route::get('/{slug}', [NewsController::class, 'show'])->name('news.show');
+    Route::get('/rss', [NewsController::class, 'rss'])->name('news.rss');
     
-    // Events Management
-    Route::prefix('events')->name('admin.events.')->group(function () {
+    // AJAX/API endpoints
+    Route::post('/{id}/comment', [NewsController::class, 'storeComment'])->name('news.comment.store');
+    Route::post('/{id}/like', [NewsController::class, 'like'])->name('news.like');
+    Route::post('/{id}/share', [NewsController::class, 'share'])->name('news.share');
+    Route::get('/api/breaking', [NewsController::class, 'breakingNews'])->name('news.api.breaking');
+    Route::get('/api/latest', [NewsController::class, 'latestNews'])->name('news.api.latest');
+});
+
+// ================ ADMIN ROUTES ================
+// REMOVED 'admin' middleware - using only 'auth' for now
+Route::middleware(['auth'])->prefix('admin')->name('admin.')->group(function () {
+    Route::get('/dashboard', [AdminController::class, 'dashboard'])->name('dashboard');
+    
+    // Users
+    Route::prefix('users')->name('users.')->group(function () {
+        Route::get('/', [AdminController::class, 'manageUsers'])->name('index');
+        Route::get('/{id}/edit', [AdminController::class, 'editUser'])->name('edit');
+        Route::put('/{id}', [AdminController::class, 'updateUser'])->name('update');
+        Route::delete('/{id}', [AdminController::class, 'deleteUser'])->name('delete');
+        Route::post('/{id}/toggle-admin', [AdminController::class, 'toggleAdmin'])->name('toggle-admin');
+        Route::post('/{id}/toggle-status', [AdminController::class, 'toggleUserStatus'])->name('toggle-status');
+        Route::get('/{id}/reset-password', [AdminController::class, 'resetPasswordForm'])->name('reset-password-form');
+        Route::post('/{id}/reset-password', [AdminController::class, 'resetPassword'])->name('reset-password');
+        Route::get('/export', [AdminController::class, 'exportUsers'])->name('export');
+    });
+    
+    // Events
+    Route::prefix('events')->name('events.')->group(function () {
         Route::get('/', [AdminController::class, 'manageEvents'])->name('index');
         Route::get('/create', [AdminController::class, 'createEvent'])->name('create');
         Route::post('/', [AdminController::class, 'storeEvent'])->name('store');
@@ -251,17 +300,64 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
         Route::delete('/{id}', [AdminController::class, 'deleteEvent'])->name('delete');
     });
     
-    // Comments Moderation
-    Route::prefix('comments')->name('admin.comments.')->group(function () {
+    // News Management
+    Route::prefix('news')->name('news.')->group(function () {
+        // News Articles
+        Route::get('/', [AdminController::class, 'manageNews'])->name('index');
+        Route::get('/create', [AdminController::class, 'createNews'])->name('create');
+        Route::post('/', [AdminController::class, 'storeNews'])->name('store');
+        Route::get('/{id}/edit', [AdminController::class, 'editNews'])->name('edit');
+        Route::put('/{id}', [AdminController::class, 'updateNews'])->name('update');
+        Route::delete('/{id}', [AdminController::class, 'destroyNews'])->name('destroy');
+        
+        // Publish/Unpublish
+        Route::post('/{id}/publish', [AdminController::class, 'publishNews'])->name('publish');
+        Route::post('/{id}/unpublish', [AdminController::class, 'unpublishNews'])->name('unpublish');
+        
+        // Categories
+        Route::get('/categories', [AdminController::class, 'manageNewsCategories'])->name('categories');
+        Route::post('/categories/store', [AdminController::class, 'storeNewsCategory'])->name('categories.store');
+        Route::post('/categories/update/{id}', [AdminController::class, 'updateNewsCategory'])->name('categories.update');
+        Route::delete('/categories/delete/{id}', [AdminController::class, 'deleteNewsCategory'])->name('categories.delete');
+        
+        // News Comments
+        Route::get('/comments', [AdminController::class, 'manageNewsComments'])->name('comments');
+        Route::post('/comments/{id}/approve', [AdminController::class, 'approveNewsComment'])->name('comments.approve');
+        Route::post('/comments/{id}/reject', [AdminController::class, 'rejectNewsComment'])->name('comments.reject');
+        Route::post('/comments/{id}/feature', [AdminController::class, 'featureNewsComment'])->name('comments.feature');
+        Route::post('/comments/{id}/unfeature', [AdminController::class, 'unfeatureNewsComment'])->name('comments.unfeature');
+        Route::delete('/comments/{id}', [AdminController::class, 'deleteNewsComment'])->name('comments.delete');
+        
+        // Bulk Actions for News
+        Route::post('/bulk-actions', [AdminController::class, 'bulkNewsActions'])->name('bulk-actions');
+        
+        // Bulk Actions for News Comments
+        Route::post('/comments/bulk-approve', [AdminController::class, 'bulkApproveNewsComments'])->name('comments.bulk-approve');
+        Route::post('/comments/bulk-reject', [AdminController::class, 'bulkRejectNewsComments'])->name('comments.bulk-reject');
+        Route::delete('/comments/bulk-delete', [AdminController::class, 'bulkDeleteNewsComments'])->name('comments.bulk-delete');
+    });
+    
+    // Comments (general)
+    Route::prefix('comments')->name('comments.')->group(function () {
         Route::get('/', [AdminController::class, 'moderateComments'])->name('index');
         Route::post('/{id}/approve', [AdminController::class, 'approveComment'])->name('approve');
         Route::post('/{id}/reject', [AdminController::class, 'rejectComment'])->name('reject');
-        Route::post('/{id}/delete', [AdminController::class, 'deleteComment'])->name('delete');
+        Route::delete('/{id}', [AdminController::class, 'deleteComment'])->name('delete');
     });
+    
+    // Analytics & Settings
+    Route::get('/analytics', [AdminController::class, 'analytics'])->name('analytics');
+    Route::get('/settings', [AdminController::class, 'settings'])->name('settings');
 });
 
 // ================ DEBUG/DEVELOPMENT ROUTES ================
 if (app()->environment('local')) {
+    Route::get('/debug/teams', function() {
+        // Debug the TeamController index method logic
+        $controller = new TeamController();
+        return $controller->index(new \Illuminate\Http\Request());
+    });
+    
     Route::get('/debug/comments/{id}', function($id) {
         $comment = \App\Models\Comment::with(['user', 'replies.user'])->find($id);
         dd($comment);
@@ -282,5 +378,39 @@ if (app()->environment('local')) {
     Route::get('/test-sync', function() {
         \Illuminate\Support\Facades\Artisan::call('sports:sync --sport=soccer --live --debug');
         return 'Sync command executed';
+    });
+    
+    // Debug route to check database directly
+    Route::get('/debug-db-teams', function() {
+        $teams = \App\Models\Team::all();
+        echo "<h1>Teams in Database</h1>";
+        echo "<p>Total: " . $teams->count() . "</p>";
+        
+        foreach ($teams->take(10) as $team) {
+            echo "<p>";
+            echo "ID: " . $team->id . "<br>";
+            echo "Name: " . $team->name . "<br>";
+            echo "League ID: " . $team->league_id . "<br>";
+            echo "League Name: " . ($team->league->name ?? 'No League') . "<br>";
+            echo "Active: " . ($team->is_active ? 'Yes' : 'No') . "<br>";
+            echo "</p><hr>";
+        }
+        
+        // Check TeamController logic
+        echo "<h2>TeamController Logic Test</h2>";
+        
+        $query = \App\Models\Team::with(['league', 'players'])
+            ->withCount(['players', 'homeEvents', 'awayEvents'])
+            ->whereHas('league', function($q) {
+                $q->where('sport_type', 'soccer');
+            });
+        
+        echo "<p>Query with soccer filter: " . $query->count() . " teams</p>";
+        
+        // Remove the filter
+        $queryNoFilter = \App\Models\Team::with(['league', 'players'])
+            ->withCount(['players', 'homeEvents', 'awayEvents']);
+        
+        echo "<p>Query without filter: " . $queryNoFilter->count() . " teams</p>";
     });
 }

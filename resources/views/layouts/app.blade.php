@@ -282,6 +282,7 @@
                             </div>
                         </div>
                     </div>
+<!-- In your navigation section -->
 
                     <!-- Football Dropdown -->
                     <div class="relative group">
@@ -334,11 +335,65 @@
                             </div>
                         </div>
                     </div>
+                     <!-- News Dropdown (Styled Same as First One) -->
+<div class="relative group">
+    <button class="nav-link text-white hover:text-red-300 flex items-center">
+        <i class="nav-link text-white hover:text-red-300">NEWS</i>
+        <i class="fas fa-chevron-down ml-1 text-xs"></i>
+    </button>
+
+    <div class="absolute hidden group-hover:block bg-white shadow-xl rounded-lg mt-2 py-3 w-64 z-50">
+        <div class="px-4 py-2 text-xs text-gray-500 font-medium uppercase">News</div>
+
+        <a href="{{ route('news.index') }}" class="flex items-center px-4 py-3 hover:bg-gray-100 transition">
+            <div class="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center mr-3">
+                <i class="fas fa-home text-red-600"></i>
+            </div>
+            <div>
+                <div class="font-medium text-gray-800">All News</div>
+                <div class="text-xs text-gray-500">Latest updates</div>
+            </div>
+        </a>
+
+        <a href="{{ route('news.trending') }}" class="flex items-center px-4 py-3 hover:bg-gray-100 transition">
+            <div class="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center mr-3">
+                <i class="fas fa-broadcast-tower text-red-600"></i>
+            </div>
+            <div>
+                <div class="font-medium text-gray-800">Trending</div>
+                <div class="text-xs text-gray-500">Hot topics</div>
+            </div>
+        </a>
+
+        <div class="border-t my-2"></div>
+
+        <a href="{{ route('news.type', 'video') }}" class="flex items-center px-4 py-3 hover:bg-gray-100 transition">
+            <div class="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center mr-3">
+                <i class="fas fa-video text-red-600"></i>
+            </div>
+            <div>
+                <div class="font-medium text-gray-800">Videos</div>
+                <div class="text-xs text-gray-500">Watch highlights</div>
+            </div>
+        </a>
+
+        <a href="{{ route('news.type', 'podcast') }}" class="flex items-center px-4 py-3 hover:bg-gray-100 transition">
+            <div class="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center mr-3">
+                <i class="fas fa-microphone text-red-600"></i>
+            </div>
+            <div>
+                <div class="font-medium text-gray-800">Podcasts</div>
+                <div class="text-xs text-gray-500">Listen shows</div>
+            </div>
+        </a>
+    </div>
+</div>
+
                     
                     <a href="{{ route('teams.index') }}" class="nav-link text-white hover:text-red-300">
                         <i class="fas fa-users mr-2"></i>TEAMS
                     </a>
-                    <a href="#" class="nav-link text-white hover:text-red-300">
+                    <a href="{{ route('news.index') }}" class="nav-link text-white hover:text-red-300">
                         <i class="fas fa-newspaper mr-2"></i>NEWS
                     </a>
                     <a href="#" class="nav-link text-white hover:text-red-300">

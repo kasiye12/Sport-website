@@ -5,6 +5,8 @@
     <li class="text-gray-600">Home</li>
 @endsection
 
+
+
 @push('head')
     <!-- Laravel Echo and Pusher -->
     <script src="https://js.pusher.com/7.0/pusher.min.js"></script>
@@ -197,6 +199,7 @@
                                 </div>
                             </div>
                         @else
+                        
                             <!-- No events found -->
                             <div class="text-center py-8">
                                 <i class="fas fa-calendar-alt text-gray-400 text-6xl mb-4"></i>
@@ -337,7 +340,61 @@
             </div>
         </div>
     </div>
-    
+    <!-- Latest News Section -->
+    <div class="mb-12">
+    <div class="container mx-auto px-4">
+        <div class="flex justify-between items-center mb-8">
+            <h2 class="text-3xl font-bold text-gray-900">Latest News</h2>
+            <a href="{{ route('news.index') }}" class="text-blue-600 hover:text-blue-800 font-semibold">
+                View all news →
+            </a>
+        </div>
+        
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+            @php
+                $latestNews = \App\Models\News::published()
+                    ->with('categories')
+                    ->recent()
+                    ->limit(3)
+                    ->get();
+            @endphp
+            
+            @foreach($latestNews as $article)
+            <article class="bg-white rounded-lg shadow-md overflow-hidden hover:shadow-lg transition-shadow duration-300">
+                @if($article->thumbnail && is_string($article->thumbnail))
+                <a href="{{ route('news.show', $article->slug) }}">
+                    <img src="{{ asset('storage/' . $article->thumbnail) }}" alt="{{ $article->title }}" class="w-full h-48 object-cover">
+                </a>
+                @endif
+                <div class="p-6">
+                    <div class="flex items-center space-x-2 mb-3">
+                        @if($article->categories && $article->categories->isNotEmpty())
+                            @foreach($article->categories->take(1) as $category)
+                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium" style="background-color: {{ $category->color }}20; color: {{ $category->color }};">
+                                {{ $category->name }}
+                            </span>
+                            @endforeach
+                        @endif
+                    </div>
+                    
+                    <h3 class="text-xl font-bold text-gray-900 mb-3">
+                        <a href="{{ route('news.show', $article->slug) }}" class="hover:text-blue-600 transition-colors duration-150">
+                            {{ $article->title }}
+                        </a>
+                    </h3>
+                    
+                    <p class="text-gray-600 mb-4">{{ Str::limit($article->excerpt, 100) }}</p>
+                    
+                    <div class="flex items-center justify-between text-sm text-gray-500">
+                        <span>{{ $article->getPublishedDateRelative() }}</span>
+                        <span>{{ $article->getReadingTime() }} min read</span>
+                    </div>
+                </div>
+            </article>
+            @endforeach
+        </div>
+    </div>
+    </div>
     <!-- Continue with the rest of your original home.blade.php -->
     <!-- Sports Categories Grid -->
     <div class="mb-8">

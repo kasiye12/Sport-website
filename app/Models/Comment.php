@@ -19,7 +19,8 @@ class Comment extends Model
         'is_edited',
         'mentions',
         'commentable_id',
-        'commentable_type'
+        'commentable_type',
+        'liked_by' // For simple like system
     ];
 
     protected $casts = [
@@ -27,7 +28,14 @@ class Comment extends Model
         'is_pinned' => 'boolean',
         'is_edited' => 'boolean',
         'mentions' => 'array',
+        'liked_by' => 'array', // Array of user IDs who liked
         'created_at' => 'datetime:d M Y, h:i A',
+        'updated_at' => 'datetime'
+    ];
+
+    protected $appends = [
+        'time_ago',
+        'reply_count'
     ];
 
     // Relationships
@@ -51,9 +59,37 @@ class Comment extends Model
         return $this->belongsTo(Comment::class, 'parent_id');
     }
 
-    public function likes()
+    // Simple like system - no separate table needed
+    public function isLikedBy(User $user = null)
     {
-        return $this->hasMany(CommentLike::class);
+        if (!$user) {
+            return false;
+        }
+        
+        $likedBy = $this->liked_by ?? [];
+        return in_array($user->id, $likedBy);
+    }
+
+    public function toggleLike(User $user)
+    {
+        $likedBy = $this->liked_by ?? [];
+        
+        if (in_array($user->id, $likedBy)) {
+            // Unlike - remove user id
+            $likedBy = array_diff($likedBy, [$user->id]);
+            $this->decrement('likes_count');
+            $liked = false;
+        } else {
+            // Like - add user id
+            $likedBy[] = $user->id;
+            $this->increment('likes_count');
+            $liked = true;
+        }
+        
+        $this->liked_by = array_values(array_unique($likedBy));
+        $this->save();
+        
+        return $liked;
     }
 
     // Scopes
@@ -77,16 +113,12 @@ class Comment extends Model
         return $query->orderBy('likes_count', 'desc');
     }
 
-    // Helper methods
-    public function isLikedBy(User $user = null)
+    public function scopeApproved($query)
     {
-        if (!$user) {
-            return false;
-        }
-        
-        return $this->likes()->where('user_id', $user->id)->exists();
+        return $query->where('is_approved', true);
     }
 
+    // Accessors
     public function getTimeAgoAttribute()
     {
         return $this->created_at->diffForHumans();
@@ -99,10 +131,37 @@ class Comment extends Model
 
     public function getMentionedUsersAttribute()
     {
-        if (!$this->mentions) {
+        if (!$this->mentions || !is_array($this->mentions)) {
             return collect();
         }
         
         return User::whereIn('id', $this->mentions)->get();
+    }
+
+    // Check if user can edit/delete
+    public function canEdit(User $user = null)
+    {
+        if (!$user) return false;
+        
+        return $user->id === $this->user_id || 
+               ($user->is_admin ?? false) || 
+               ($user->is_moderator ?? false);
+    }
+
+    // Format content with mentions
+    public function getFormattedContentAttribute()
+    {
+        $content = htmlspecialchars($this->content);
+        
+        if ($this->mentions && is_array($this->mentions)) {
+            $users = User::whereIn('id', $this->mentions)->get();
+            foreach ($users as $user) {
+                $mention = '@' . $user->username ?? $user->name;
+                $link = '<a href="' . route('profile.show', $user->id) . '" class="text-blue-600 hover:underline">' . $mention . '</a>';
+                $content = str_replace($mention, $link, $content);
+            }
+        }
+        
+        return nl2br($content);
     }
 }

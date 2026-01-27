@@ -12,7 +12,6 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\Log;
 
-// Add this line - extend the base Controller class
 class CommentController extends Controller
 {
     public function __construct()
@@ -28,17 +27,18 @@ class CommentController extends Controller
         Log::info('Comment store request:', $request->all());
         
         $validator = Validator::make($request->all(), [
-            'content' => 'required|min:3|max:1000',
+            'content' => 'required|string|min:3|max:1000',
             'parent_id' => 'nullable|exists:comments,id',
-            'commentable_id' => 'required',
+            'commentable_id' => 'required|integer',
             'commentable_type' => 'required|in:event,team,player'
         ]);
 
         if ($validator->fails()) {
+            Log::error('Validation failed:', $validator->errors()->toArray());
             return response()->json([
                 'success' => false,
                 'errors' => $validator->errors(),
-                'message' => 'Validation failed'
+                'message' => 'Validation failed. Please check your input.'
             ], 422);
         }
 
@@ -49,9 +49,14 @@ class CommentController extends Controller
         );
 
         if (!$commentable) {
+            Log::error('Commentable item not found:', [
+                'type' => $request->commentable_type,
+                'id' => $request->commentable_id
+            ]);
+            
             return response()->json([
                 'success' => false,
-                'message' => 'Invalid commentable item'
+                'message' => 'Item not found'
             ], 404);
         }
 
@@ -61,15 +66,19 @@ class CommentController extends Controller
         try {
             $comment = Comment::create([
                 'user_id' => Auth::id(),
-                'content' => $request->content,
+                'content' => strip_tags($request->content), // Sanitize input
                 'parent_id' => $request->parent_id,
                 'commentable_id' => $commentable->id,
-                'commentable_type' => get_class($commentable),
+                'commentable_type' => $this->getModelClass($request->commentable_type),
                 'mentions' => $mentions,
                 'likes_count' => 0,
+                'liked_by' => [],
                 'is_pinned' => false,
-                'is_edited' => false
+                'is_edited' => false,
+                'is_approved' => true
             ]);
+
+            Log::info('Comment created:', ['id' => $comment->id]);
 
             // Load relationships for response
             $comment->load(['user', 'replies.user']);
@@ -87,9 +96,11 @@ class CommentController extends Controller
             
         } catch (\Exception $e) {
             Log::error('Comment creation failed: ' . $e->getMessage());
+            Log::error('Stack trace: ' . $e->getTraceAsString());
+            
             return response()->json([
                 'success' => false,
-                'message' => 'Failed to create comment: ' . $e->getMessage()
+                'message' => 'Failed to create comment. Please try again.'
             ], 500);
         }
     }
@@ -100,31 +111,49 @@ class CommentController extends Controller
     public function update(Request $request, Comment $comment)
     {
         // Check authorization
-        if (Auth::id() !== $comment->user_id && !Auth::user()->is_admin && !Auth::user()->is_moderator) {
+        if (!$comment->canEdit(Auth::user())) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized to edit this comment'
             ], 403);
         }
 
-        $request->validate([
-            'content' => 'required|min:3|max:1000'
+        $validator = Validator::make($request->all(), [
+            'content' => 'required|string|min:3|max:1000'
         ]);
 
-        $mentions = $this->extractMentions($request->content);
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'errors' => $validator->errors()
+            ], 422);
+        }
 
-        $comment->update([
-            'content' => $request->content,
-            'is_edited' => true,
-            'mentions' => $mentions
-        ]);
+        try {
+            $mentions = $this->extractMentions($request->content);
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Comment updated successfully',
-            'content' => $comment->content,
-            'is_edited' => $comment->is_edited
-        ]);
+            $comment->update([
+                'content' => strip_tags($request->content),
+                'is_edited' => true,
+                'mentions' => $mentions
+            ]);
+
+            Log::info('Comment updated:', ['id' => $comment->id]);
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Comment updated successfully',
+                'content' => $comment->content,
+                'is_edited' => $comment->is_edited
+            ]);
+            
+        } catch (\Exception $e) {
+            Log::error('Comment update failed: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to update comment'
+            ], 500);
+        }
     }
 
     /**
@@ -133,7 +162,7 @@ class CommentController extends Controller
     public function destroy(Comment $comment)
     {
         // Check authorization
-        if (Auth::id() !== $comment->user_id && !Auth::user()->is_admin && !Auth::user()->is_moderator) {
+        if (!$comment->canEdit(Auth::user())) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized to delete this comment'
@@ -147,6 +176,8 @@ class CommentController extends Controller
             }
 
             $comment->delete();
+
+            Log::info('Comment deleted:', ['id' => $comment->id]);
 
             return response()->json([
                 'success' => true,
@@ -163,25 +194,29 @@ class CommentController extends Controller
     }
 
     /**
-     * Like/unlike a comment
+     * Like/unlike a comment (Simple system without separate table)
      */
     public function like(Comment $comment)
     {
-        $user = Auth::user();
-        
         try {
-            // Check if already liked (simple implementation)
-            $existingLike = $comment->likes()->where('user_id', $user->id)->first();
+            $user = Auth::user();
             
-            if ($existingLike) {
-                $existingLike->delete();
-                $comment->decrement('likes_count');
-                $liked = false;
-            } else {
-                $comment->likes()->create(['user_id' => $user->id]);
-                $comment->increment('likes_count');
-                $liked = true;
+            // Use the toggleLike method from Comment model
+            $liked = $comment->toggleLike($user);
+            
+            if ($liked === null) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Failed to like/unlike comment'
+                ], 500);
             }
+
+            Log::info('Comment liked/unliked:', [
+                'comment_id' => $comment->id,
+                'user_id' => $user->id,
+                'liked' => $liked,
+                'likes_count' => $comment->likes_count
+            ]);
 
             return response()->json([
                 'success' => true,
@@ -204,7 +239,8 @@ class CommentController extends Controller
     public function pin(Comment $comment)
     {
         // Only admins and moderators can pin comments
-        if (!Auth::user()->is_admin && !Auth::user()->is_moderator) {
+        $user = Auth::user();
+        if (!($user->is_admin ?? false) && !($user->is_moderator ?? false)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Unauthorized to pin comments'
@@ -213,6 +249,11 @@ class CommentController extends Controller
 
         try {
             $comment->update(['is_pinned' => !$comment->is_pinned]);
+
+            Log::info('Comment pinned/unpinned:', [
+                'comment_id' => $comment->id,
+                'pinned' => $comment->is_pinned
+            ]);
 
             return response()->json([
                 'success' => true,
@@ -238,11 +279,19 @@ class CommentController extends Controller
     {
         Log::info('Get comments request:', $request->all());
         
-        $request->validate([
-            'commentable_id' => 'required',
+        $validator = Validator::make($request->all(), [
+            'commentable_id' => 'required|integer',
             'commentable_type' => 'required|in:event,team,player',
-            'sort' => 'in:recent,popular,oldest'
+            'sort' => 'in:recent,popular,oldest',
+            'page' => 'integer|min:1'
         ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'errors' => $validator->errors()
+            ], 422);
+        }
 
         $commentable = $this->getCommentableModel(
             $request->commentable_type,
@@ -256,36 +305,53 @@ class CommentController extends Controller
             ], 404);
         }
 
-        // Get top-level comments (no parent)
-        $query = $commentable->comments()
-            ->whereNull('parent_id')
-            ->with(['user', 'replies.user']);
+        try {
+            // Get top-level comments (no parent)
+            $query = $commentable->comments()
+                ->whereNull('parent_id')
+                ->with(['user', 'replies.user'])
+                ->approved();
 
-        // Apply sorting
-        switch ($request->get('sort', 'recent')) {
-            case 'popular':
-                $query->orderBy('likes_count', 'desc');
-                break;
-            case 'oldest':
-                $query->orderBy('created_at', 'asc');
-                break;
-            default:
-                $query->orderBy('created_at', 'desc');
-                break;
-        }
+            // Apply sorting
+            switch ($request->get('sort', 'recent')) {
+                case 'popular':
+                    $query->orderBy('likes_count', 'desc')
+                          ->orderBy('created_at', 'desc');
+                    break;
+                case 'oldest':
+                    $query->orderBy('created_at', 'asc');
+                    break;
+                default: // recent
+                    $query->orderBy('created_at', 'desc');
+                    break;
+            }
 
-        $comments = $query->paginate(10);
+            $comments = $query->paginate(10, ['*'], 'page', $request->get('page', 1));
 
-        return response()->json([
-            'success' => true,
-            'comments' => $comments,
-            'total' => $comments->total(),
-            'html' => view('comments.list', [
+            Log::info('Comments loaded:', [
+                'type' => $request->commentable_type,
+                'id' => $request->commentable_id,
+                'count' => $comments->count()
+            ]);
+
+            return response()->json([
+                'success' => true,
                 'comments' => $comments,
-                'commentable_type' => $request->commentable_type,
-                'commentable_id' => $request->commentable_id
-            ])->render()
-        ]);
+                'total' => $comments->total(),
+                'html' => view('comments.list', [
+                    'comments' => $comments,
+                    'commentable_type' => $request->commentable_type,
+                    'commentable_id' => $request->commentable_id
+                ])->render()
+            ]);
+            
+        } catch (\Exception $e) {
+            Log::error('Get comments failed: ' . $e->getMessage());
+            return response()->json([
+                'success' => false,
+                'message' => 'Failed to load comments'
+            ], 500);
+        }
     }
 
     /**
@@ -296,6 +362,7 @@ class CommentController extends Controller
         try {
             $replies = $comment->replies()
                 ->with('user')
+                ->approved()
                 ->orderBy('created_at', 'asc')
                 ->get();
 
@@ -341,16 +408,30 @@ class CommentController extends Controller
      */
     public function report(Request $request, Comment $comment)
     {
-        $request->validate([
+        $validator = Validator::make($request->all(), [
             'reason' => 'required|string|max:255'
         ]);
 
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'errors' => $validator->errors()
+            ], 422);
+        }
+
         try {
-            // Create report
-            $comment->reports()->create([
+            // Create report - you might want to create a reports table
+            // For now, just log it
+            Log::warning('Comment reported:', [
+                'comment_id' => $comment->id,
                 'user_id' => Auth::id(),
                 'reason' => $request->reason
             ]);
+
+            // In a real application, you would:
+            // 1. Create a reports table
+            // 2. Store the report
+            // 3. Notify admins/moderators
 
             return response()->json([
                 'success' => true,
@@ -371,24 +452,38 @@ class CommentController extends Controller
      */
     public function reply(Request $request, Comment $comment)
     {
-        $request->validate([
-            'content' => 'required|min:3|max:1000'
+        $validator = Validator::make($request->all(), [
+            'content' => 'required|string|min:3|max:1000'
         ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'errors' => $validator->errors()
+            ], 422);
+        }
 
         try {
             // Create reply
             $reply = Comment::create([
                 'user_id' => Auth::id(),
-                'content' => $request->content,
+                'content' => strip_tags($request->content),
                 'parent_id' => $comment->id,
                 'commentable_id' => $comment->commentable_id,
                 'commentable_type' => $comment->commentable_type,
                 'likes_count' => 0,
+                'liked_by' => [],
                 'is_pinned' => false,
-                'is_edited' => false
+                'is_edited' => false,
+                'is_approved' => true
             ]);
 
             $reply->load('user');
+
+            Log::info('Reply created:', [
+                'reply_id' => $reply->id,
+                'parent_id' => $comment->id
+            ]);
 
             return response()->json([
                 'success' => true,
@@ -424,6 +519,17 @@ class CommentController extends Controller
             default:
                 return null;
         }
+    }
+
+    private function getModelClass($type)
+    {
+        $map = [
+            'event' => 'App\Models\SportsEvent',
+            'team' => 'App\Models\Team',
+            'player' => 'App\Models\Player'
+        ];
+        
+        return $map[$type] ?? null;
     }
 
     private function extractMentions($content)
